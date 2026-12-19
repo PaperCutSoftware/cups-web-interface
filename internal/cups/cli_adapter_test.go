@@ -1,6 +1,7 @@
 package cups
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -236,5 +237,68 @@ func TestModifyPrinterArgs(t *testing.T) {
 		if strings.Join(got, "\x00") != strings.Join(tc.want, "\x00") {
 			t.Errorf("%s:\n got  %q\n want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestDescribeAddFailure(t *testing.T) {
+	cmdErr := &CommandError{Name: "lpadmin", Args: []string{"-p", "Q"}, Detail: "lpadmin: Unable to connect to \"192.0.2.13:631\""}
+	tests := []struct {
+		name     string
+		err      error
+		timedOut bool
+		model    string
+		want     []string
+		notWant  []string
+	}{
+		{"shows what CUPS said, not the command", cmdErr, false, "drv:///sample.drv/generic.ppd",
+			[]string{"failed to create printer: Unable to connect"}, []string{"lpadmin", "-p", "IPP Everywhere"}},
+		{"timeout says how long it waited", &CommandError{Name: "lpadmin", Detail: "signal: killed"}, true, "",
+			[]string{"didn't finish creating the queue within 45 seconds"}, []string{"signal: killed"}},
+		{"IPP Everywhere explains the printer must answer", cmdErr, false, "everywhere",
+			[]string{"Unable to connect", "printer must be on and reachable"}, nil},
+		{"other errors pass through", errors.New("boom"), false, "", []string{"failed to create printer: boom"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := describeAddFailure(tt.err, tt.timedOut, tt.model)
+			for _, w := range tt.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("%q doesn't contain %q", got, w)
+				}
+			}
+			for _, w := range tt.notWant {
+				if strings.Contains(got, w) {
+					t.Errorf("%q contains %q", got, w)
+				}
+			}
+		})
+	}
+}
+
+func TestCommandErrorKeepsItsMessage(t *testing.T) {
+	err := &CommandError{Name: "lpadmin", Args: []string{"-x", "Q"}, Detail: "No such printer"}
+	if got, want := err.Error(), "command lpadmin [-x Q] failed: No such printer"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseCupstestppd(t *testing.T) {
+	out := `KMC368.ppd:
+    DETAILED CONFORMANCE TEST RESULTS
+        PASS    DefaultImageableArea
+      **FAIL**  Bad FileVersion “11.10.1A”
+                REF: Page 56, section 5.3.
+        WARN    Size “A3JIS” should be the Adobe standard name “A3”.
+FAIL: old style failure
+WARN: old style warning
+`
+	warnings, failures := parseCupstestppd(out)
+	wantF := []string{"Bad FileVersion “11.10.1A”", "old style failure"}
+	wantW := []string{"Size “A3JIS” should be the Adobe standard name “A3”.", "old style warning"}
+	if strings.Join(failures, "|") != strings.Join(wantF, "|") {
+		t.Errorf("failures = %q, want %q", failures, wantF)
+	}
+	if strings.Join(warnings, "|") != strings.Join(wantW, "|") {
+		t.Errorf("warnings = %q, want %q", warnings, wantW)
 	}
 }

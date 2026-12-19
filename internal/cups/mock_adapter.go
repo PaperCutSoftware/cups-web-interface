@@ -1068,7 +1068,7 @@ func (m *MockAdapter) AddPrinter(params AddPrinterParams) error {
 	// CUPS treats queue names that differ only by case as the same queue.
 	for existing := range m.printers {
 		if strings.EqualFold(existing, params.Name) {
-			return fmt.Errorf("printer %q already exists", existing)
+			return fmt.Errorf("%w: printer %q already exists", ErrQueueExists, existing)
 		}
 	}
 

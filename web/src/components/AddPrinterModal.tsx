@@ -207,7 +207,7 @@ export const AddPrinterModal: React.FC<AddPrinterModalProps> = ({
         make: driverMode === 'catalog' && selectedDriver ? selectedDriver.make : undefined,
       };
 
-      await api.addPrinter(params);
+      await api.addPrinter(params, driverMode === 'upload' && uploadedFile ? uploadedFile : undefined);
       setCreatedPrinterName(finalName);
       onSuccess(finalName);
     } catch (err) {

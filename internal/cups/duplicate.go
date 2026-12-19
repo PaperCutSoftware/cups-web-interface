@@ -323,8 +323,8 @@ func (a *CLIAdapter) DuplicatePrinter(source string, params DuplicatePrinterPara
 	newName := strings.TrimSpace(params.NewName)
 	newURI := strings.TrimSpace(params.URI)
 
-	a.dupMu.Lock()
-	defer a.dupMu.Unlock()
+	a.queueMu.Lock()
+	defer a.queueMu.Unlock()
 
 	printers, err := a.GetPrinters()
 	if err != nil {
@@ -382,14 +382,14 @@ func (a *CLIAdapter) DuplicatePrinter(source string, params DuplicatePrinterPara
 	if _, err := a.runCommand(ctx, "lpadmin", duplicatePrinterArgs(spec)...); err != nil {
 		// lpadmin can fail after cupsd created the queue (for example on a
 		// later option), so make sure nothing half-made is left behind.
-		if !a.removeFailedCopy(newName) {
+		if !a.removeHalfMadeQueue(newName) {
 			return nil, fmt.Errorf("failed to create the copy, and a half-made queue named %s could not be removed; delete it: %w", newName, err)
 		}
 		return nil, fmt.Errorf("failed to create the copy: %w", err)
 	}
 	// fail removes the copy and says so; if it can't be removed, it says that.
 	fail := func(reason string) ([]string, error) {
-		if !a.removeFailedCopy(newName) {
+		if !a.removeHalfMadeQueue(newName) {
 			return nil, fmt.Errorf("%s. The copy %s could not be removed; delete it", reason, newName)
 		}
 		return nil, fmt.Errorf("%s. The copy was removed", reason)
@@ -480,21 +480,21 @@ func (a *CLIAdapter) DuplicatePrinter(source string, params DuplicatePrinterPara
 	return warnings, nil
 }
 
-// failedCopyCleanupTime is how long removeFailedCopy keeps trying.
-const failedCopyCleanupTime = 12 * time.Second
+// halfMadeQueueCleanupTime is how long removeHalfMadeQueue keeps trying.
+const halfMadeQueueCleanupTime = 12 * time.Second
 
-// removeFailedCopy deletes a copy that could not be completed and reports
-// whether it is gone. It is only called for a name that did not exist before
-// this duplicate started.
+// removeHalfMadeQueue deletes a queue that could not be completed (a copy, or
+// a queue being added) and reports whether it is gone. It is only called for
+// a name that did not exist before the operation started.
 //
 // It keeps checking for a short while. cupsd can be restarted while a queue
 // is being added (print management software that watches for new queues does
 // this), and a request that was waiting for cupsd is then carried out late:
-// the copy can appear after the first attempt to delete it. The copy counts
+// the queue can appear after the first attempt to delete it. It counts
 // as gone once cupsd has answered twice in a row without listing it.
-func (a *CLIAdapter) removeFailedCopy(name string) bool {
+func (a *CLIAdapter) removeHalfMadeQueue(name string) bool {
 	src := &cliAccessorySource{a: a}
-	deadline := time.Now().Add(failedCopyCleanupTime)
+	deadline := time.Now().Add(halfMadeQueueCleanupTime)
 	absent := 0
 	for absent < 2 && time.Now().Before(deadline) {
 		names, err := src.QueueNames()

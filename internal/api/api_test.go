@@ -1,12 +1,15 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/cups"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/version"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1598,5 +1601,141 @@ func TestAddPrinterNameClashIgnoresCase(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "Office_LaserJet_Pro") {
 		t.Errorf("the error should name the existing queue: %s", w.Body.String())
+	}
+}
+
+// addSpy records the parameters AddPrinter receives.
+type addSpy struct {
+	cups.Adapter
+	got *cups.AddPrinterParams
+}
+
+func (s *addSpy) AddPrinter(p cups.AddPrinterParams) error {
+	s.got = &p
+	return s.Adapter.AddPrinter(p)
+}
+
+func newMultipartAdd(t *testing.T, srv *Server, params string, ppd []byte) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("params", params)
+	if ppd != nil {
+		fw, err := mw.CreateFormFile("ppd", "custom.ppd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write(ppd)
+	}
+	_ = mw.Close()
+	req := newTestReq(srv, "POST", "/api/v1/printers", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func TestAddPrinterWithUploadedPPD(t *testing.T) {
+	validPPD := []byte("*PPD-Adobe: \"4.3\"\n*ModelName: \"Test Model\"\n")
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write(validPPD)
+	_ = zw.Close()
+
+	tests := []struct {
+		name     string
+		params   string
+		ppd      []byte
+		wantCode int
+		wantPPD  bool
+	}{
+		{"plain PPD", `{"name":"Upload_A","uri":"socket://192.0.2.1:9100"}`, validPPD, http.StatusCreated, true},
+		{"gzipped PPD is unpacked", `{"name":"Upload_B","uri":"socket://192.0.2.1:9100"}`, gz.Bytes(), http.StatusCreated, true},
+		{"PPD that fails the checks", `{"name":"Upload_C","uri":"socket://192.0.2.1:9100"}`, []byte("not a ppd"), http.StatusBadRequest, false},
+		{"PPD and a driver together", `{"name":"Upload_D","uri":"socket://192.0.2.1:9100","model":"drv:///sample.drv/generic.ppd"}`, validPPD, http.StatusBadRequest, false},
+		{"missing file", `{"name":"Upload_E","uri":"socket://192.0.2.1:9100"}`, nil, http.StatusBadRequest, false},
+		{"path smuggled in the params", `{"name":"Upload_F","uri":"socket://192.0.2.1:9100","ppd_path":"/tmp/evil.ppd"}`, validPPD, http.StatusBadRequest, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := cups.NewMockAdapter()
+			spy := &addSpy{Adapter: mock}
+			srv := NewServer(spy, nil, testSecretToken)
+			srv.peerIsSameUser = func(*http.Request) bool { return true }
+
+			w := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(w, newMultipartAdd(t, srv, tt.params, tt.ppd))
+			if w.Code != tt.wantCode {
+				t.Fatalf("got %d, want %d: %s", w.Code, tt.wantCode, w.Body.String())
+			}
+			if tt.wantPPD {
+				if spy.got == nil || !bytes.Equal(spy.got.PPDContent, validPPD) {
+					t.Fatalf("the adapter didn't get the unpacked PPD: %+v", spy.got)
+				}
+			} else if spy.got != nil {
+				t.Fatalf("the queue was created: %+v", spy.got)
+			}
+		})
+	}
+}
+
+func TestAddPrinterJSONCannotSetPPDContent(t *testing.T) {
+	mock := cups.NewMockAdapter()
+	spy := &addSpy{Adapter: mock}
+	srv := NewServer(spy, nil, testSecretToken)
+	srv.peerIsSameUser = func(*http.Request) bool { return true }
+
+	body := `{"name":"Json_Q","uri":"socket://192.0.2.1:9100","PPDContent":"KlBQRC1BZG9iZQ==","ppd_content":"x"}`
+	req := newTestReq(srv, "POST", "/api/v1/printers", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("got %d: %s", w.Code, w.Body.String())
+	}
+	if spy.got == nil || len(spy.got.PPDContent) != 0 {
+		t.Fatalf("PPDContent was taken from JSON: %+v", spy.got)
+	}
+}
+
+func TestValidatePPDUnpacksGzip(t *testing.T) {
+	srv, _ := setupTestServer()
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write([]byte("*PPD-Adobe: \"4.3\"\n*ModelName: \"Zipped Model\"\n"))
+	_ = zw.Close()
+
+	req := newTestReq(srv, "POST", "/api/v1/ppds/validate", &gz)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	var res cups.PPDValidationResult
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	if w.Code != http.StatusOK || !res.Valid || res.Model != "Zipped Model" {
+		t.Fatalf("got %d %+v", w.Code, res)
+	}
+
+	bad := newTestReq(srv, "POST", "/api/v1/ppds/validate", bytes.NewReader([]byte{0x1f, 0x8b, 0, 1, 2}))
+	wBad := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wBad, bad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("a broken .gz got %d, want 400", wBad.Code)
+	}
+}
+
+// staleList hides every queue from GetPrinters, as if another add won the
+// race for a name after the handler's check.
+type staleList struct{ cups.Adapter }
+
+func (staleList) GetPrinters() ([]cups.Printer, error) { return nil, nil }
+
+func TestAddPrinterClashFoundByAdapterIsConflict(t *testing.T) {
+	srv := NewServer(staleList{cups.NewMockAdapter()}, nil, testSecretToken)
+	srv.peerIsSameUser = func(*http.Request) bool { return true }
+
+	body := `{"name":"office_laserjet_pro","uri":"socket://192.0.2.1:9100"}`
+	req := newTestReq(srv, "POST", "/api/v1/printers", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("got %d, want 409: %s", w.Code, w.Body.String())
 	}
 }

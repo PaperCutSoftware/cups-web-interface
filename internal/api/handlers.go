@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/cups"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/version"
@@ -314,8 +317,39 @@ func (s *Server) handleGetFleetAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAddPrinter(w http.ResponseWriter, r *http.Request) {
+	// lpadmin can take a while (see cups.AddPrinterTimeBudget). Give the
+	// response longer than the server's default write timeout so the outcome
+	// always reaches the admin.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cups.AddPrinterTimeBudget))
+
 	var params cups.AddPrinterParams
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+	var ppd []byte
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		// A queue with an uploaded driver: the settings as JSON in "params",
+		// the PPD (or .ppd.gz) in "ppd".
+		r.Body = http.MaxBytesReader(w, r.Body, maxPPDUpload+64<<10)
+		if err := r.ParseMultipartForm(maxPPDUpload); err != nil {
+			writeError(w, http.StatusBadRequest, "failed to parse multipart form")
+			return
+		}
+		// Best effort: this only removes the form's temporary files, which are
+		// rarely written for uploads under the 10 MB memory limit.
+		defer r.MultipartForm.RemoveAll()
+		if err := json.Unmarshal([]byte(r.FormValue("params")), &params); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		file, _, err := r.FormFile("ppd")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "missing 'ppd' file in form data")
+			return
+		}
+		defer file.Close()
+		if ppd, err = readPPDUpload(file); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -354,8 +388,31 @@ func (s *Server) handleAddPrinter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if ppd != nil {
+		if params.PPDPath != "" || params.Model != "" {
+			writeError(w, http.StatusBadRequest, "send either an uploaded PPD or a driver, not both")
+			return
+		}
+		// The same checks as the validate endpoint: the upload is checked
+		// again here because it is the copy that will be installed.
+		res, err := s.adapter.ValidatePPD(ppd)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !res.Valid {
+			writeError(w, http.StatusBadRequest, "the uploaded PPD didn't pass the checks: "+strings.Join(res.Errors, "; "))
+			return
+		}
+		params.PPDContent = ppd
+	}
+
 	if err := s.adapter.AddPrinter(params); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		status := http.StatusInternalServerError
+		if errors.Is(err, cups.ErrQueueExists) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 
@@ -522,13 +579,13 @@ func (s *Server) handleGetDrivers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleValidatePPD(w http.ResponseWriter, r *http.Request) {
 	// Limit request body to 10MB to prevent memory exhaustion DoS
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxPPDUpload)
 
 	var content []byte
 	var err error
 
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		if err := r.ParseMultipartForm(10 << 20); err != nil {
+		if err := r.ParseMultipartForm(maxPPDUpload); err != nil {
 			writeError(w, http.StatusBadRequest, "failed to parse multipart form")
 			return
 		}
@@ -538,17 +595,13 @@ func (s *Server) handleValidatePPD(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer file.Close()
-		content, err = io.ReadAll(file)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to read uploaded file")
-			return
-		}
+		content, err = readPPDUpload(file)
 	} else {
-		content, err = io.ReadAll(r.Body)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to read request body")
-			return
-		}
+		content, err = readPPDUpload(r.Body)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	res, err := s.adapter.ValidatePPD(content)
@@ -557,6 +610,36 @@ func (s *Server) handleValidatePPD(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// maxPPDUpload is the largest PPD upload accepted, as sent.
+const maxPPDUpload = 10 << 20
+
+// maxPPDSize is the largest PPD accepted once a .ppd.gz upload is unpacked.
+const maxPPDSize = 50 << 20
+
+// readPPDUpload reads an uploaded PPD and unpacks it if it is gzipped, so
+// the checks see the text that will be installed.
+func readPPDUpload(file io.Reader) ([]byte, error) {
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return nil, errors.New("failed to read uploaded file")
+	}
+	if len(content) < 2 || content[0] != 0x1f || content[1] != 0x8b {
+		return content, nil
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(content))
+	if err != nil {
+		return nil, errors.New("the uploaded .gz file couldn't be unpacked")
+	}
+	out, err := io.ReadAll(io.LimitReader(zr, maxPPDSize+1))
+	if err != nil {
+		return nil, errors.New("the uploaded .gz file couldn't be unpacked")
+	}
+	if len(out) > maxPPDSize {
+		return nil, fmt.Errorf("the unpacked PPD is larger than %d MB", maxPPDSize>>20)
+	}
+	return out, nil
 }
 
 func (s *Server) handleGetServerSettings(w http.ResponseWriter, r *http.Request) {

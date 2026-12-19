@@ -299,12 +299,18 @@ export const api = {
     return handleResponse<FleetAuditSummary>(res);
   },
 
-  async addPrinter(params: AddPrinterParams): Promise<{ status: string; message: string; name: string }> {
-    const res = await apiFetch(`${API_BASE}/printers`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
+  /** Adds a queue. With `ppdFile`, the queue uses that uploaded driver. */
+  async addPrinter(params: AddPrinterParams, ppdFile?: File): Promise<{ status: string; message: string; name: string }> {
+    let init: RequestInit;
+    if (ppdFile) {
+      const formData = new FormData();
+      formData.append('params', JSON.stringify(params));
+      formData.append('ppd', ppdFile);
+      init = { method: 'POST', body: formData };
+    } else {
+      init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) };
+    }
+    const res = await apiFetch(`${API_BASE}/printers`, init);
     return handleResponse<{ status: string; message: string; name: string }>(res);
   },
 

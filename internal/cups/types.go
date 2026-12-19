@@ -333,6 +333,10 @@ type AddPrinterParams struct {
 	Make        string `json:"make"`
 	Model       string `json:"model"`
 	PPDPath     string `json:"ppd_path"`
+
+	// PPDContent is an uploaded driver, already checked. It is never read
+	// from JSON: the handler fills it from the upload.
+	PPDContent []byte `json:"-"`
 }
 
 // ModifyPrinterParams holds fields for updating an existing print queue.

@@ -3,6 +3,7 @@ package cups
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/macos"
 	"os"
@@ -48,7 +49,7 @@ type CLIAdapter struct {
 	Accessories *AccessoryManager
 	accOnce     sync.Once
 
-	dupMu sync.Mutex // one duplicate at a time, so two can't race for a name
+	queueMu sync.Mutex // one add or duplicate at a time, so two can't race for a name
 
 	logCache logFileCache // parsed error_log files, reused while unchanged
 
@@ -87,10 +88,22 @@ func (a *CLIAdapter) runCommand(ctx context.Context, name string, args ...string
 				errStr = cleaned
 			}
 		}
-		return stdout.String(), fmt.Errorf("command %s %v failed: %s", name, args, errStr)
+		return stdout.String(), &CommandError{Name: name, Args: args, Detail: errStr}
 	}
 
 	return stdout.String(), nil
+}
+
+// CommandError is a CUPS command that failed. Detail is what the command
+// reported, or how it ended when it reported nothing.
+type CommandError struct {
+	Name   string
+	Args   []string
+	Detail string
+}
+
+func (e *CommandError) Error() string {
+	return fmt.Sprintf("command %s %v failed: %s", e.Name, e.Args, e.Detail)
 }
 
 // GetPrinters retrieves all printers and classes with their statuses, URIs, and details.
@@ -764,9 +777,6 @@ func formatChoiceLabel(key, choice string) string {
 
 // AddPrinter creates a new print queue using lpadmin.
 func (a *CLIAdapter) AddPrinter(params AddPrinterParams) error {
-	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
-	defer cancel()
-
 	if !IsValidPrinterName(params.Name) {
 		return fmt.Errorf("invalid printer name %q: max 127 bytes, must not start with '-', and no spaces, control characters or / \\ ' \" ? #", params.Name)
 	}
@@ -793,9 +803,26 @@ func (a *CLIAdapter) AddPrinter(params AddPrinterParams) error {
 		args = append(args, "-o", "printer-is-shared=false")
 	}
 
-	if params.PPDPath != "" {
+	switch {
+	case len(params.PPDContent) > 0:
+		// An uploaded driver goes to lpadmin through a private file of our
+		// own; a path is never taken from the request.
+		f, err := os.CreateTemp("", "cups-webui-upload-*.ppd")
+		if err != nil {
+			return fmt.Errorf("couldn't store the uploaded PPD: %w", err)
+		}
+		defer os.Remove(f.Name())
+		_, werr := f.Write(params.PPDContent)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			return fmt.Errorf("couldn't store the uploaded PPD: %w", werr)
+		}
+		args = append(args, "-P", f.Name())
+	case params.PPDPath != "":
 		args = append(args, "-P", params.PPDPath)
-	} else if params.Model != "" {
+	case params.Model != "":
 		if filepath.IsAbs(params.Model) {
 			args = append(args, "-P", params.Model)
 		} else {
@@ -803,15 +830,74 @@ func (a *CLIAdapter) AddPrinter(params AddPrinterParams) error {
 		}
 	}
 
-	if _, err := a.runCommand(ctx, "lpadmin", args...); err != nil {
-		return fmt.Errorf("failed to create printer: %w", err)
+	// Check the name again under the lock, just before lpadmin: lpadmin -p
+	// changes an existing queue, and the cleanup below must only ever remove
+	// a queue this call created.
+	a.queueMu.Lock()
+	defer a.queueMu.Unlock()
+	printers, err := a.GetPrinters()
+	if err != nil {
+		return fmt.Errorf("could not check for an existing queue with this name: %w", err)
+	}
+	if existing := FindPrinterFold(printers, params.Name); existing != nil {
+		return fmt.Errorf("%w: a printer queue named %q already exists; choose a different name or edit the existing printer", ErrQueueExists, existing.Name)
 	}
 
-	// Ensure queue is accepting jobs and enabled
-	_, _ = a.runCommand(ctx, "cupsenable", params.Name)
-	_, _ = a.runCommand(ctx, "cupsaccept", params.Name)
+	ctx, cancel := context.WithTimeout(context.Background(), addPrinterStepsTime)
+	defer cancel()
+	if _, err := a.runCommand(ctx, "lpadmin", args...); err != nil {
+		// lpadmin can fail or be stopped after cupsd has created the queue,
+		// so make sure nothing half-made is left behind.
+		reason := describeAddFailure(err, ctx.Err() != nil, params.Model)
+		if !a.removeHalfMadeQueue(params.Name) {
+			return fmt.Errorf("%s. A half-made queue named %s could not be removed; delete it", reason, params.Name)
+		}
+		return errors.New(reason)
+	}
+
+	// -E has already enabled the queue and set it accepting; these make sure.
+	for _, cmd := range []string{"cupsenable", "cupsaccept"} {
+		ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+		_, _ = a.runCommand(ctx, cmd, params.Name)
+		cancel()
+	}
 
 	return nil
+}
+
+// ErrQueueExists is returned when a queue with the requested name (compared
+// as CUPS does, ignoring case) already exists.
+var ErrQueueExists = errors.New("queue already exists")
+
+// addPrinterStepsTime bounds lpadmin when a queue is added. With the IPP
+// Everywhere driver lpadmin asks the printer for its capabilities and waits
+// up to 30 seconds for an answer, and cupsd can be restarted part way by
+// print management software that watches for new queues.
+const addPrinterStepsTime = 45 * time.Second
+
+// AddPrinterTimeBudget is the longest adding a queue can take, including the
+// name check before it and removing a half-made queue after a failure. The
+// HTTP handler allows its response this long.
+const AddPrinterTimeBudget = addPrinterStepsTime + halfMadeQueueCleanupTime + 15*time.Second
+
+// describeAddFailure says why lpadmin couldn't add a queue, in words an
+// admin can act on, without the command line.
+func describeAddFailure(err error, timedOut bool, model string) string {
+	var reason string
+	var cmdErr *CommandError
+	switch {
+	case timedOut:
+		reason = fmt.Sprintf("CUPS didn't finish creating the queue within %d seconds", int(addPrinterStepsTime/time.Second))
+	case errors.As(err, &cmdErr):
+		reason = strings.TrimPrefix(cmdErr.Detail, cmdErr.Name+": ")
+	default:
+		reason = err.Error()
+	}
+	msg := "failed to create printer: " + reason
+	if model == "everywhere" {
+		msg += ". IPP Everywhere asks the printer for its capabilities while the queue is created, so the printer must be on and reachable from this Mac; otherwise choose a driver for it"
+	}
+	return msg
 }
 
 // ModifyPrinter updates an existing queue's URI, description, location, and sharing state.
@@ -1194,19 +1280,11 @@ func (a *CLIAdapter) ValidatePPD(content []byte) (*PPDValidationResult, error) {
 	runErr := cmd.Run()
 
 	outStr := stdout.String() + "\n" + stderr.String()
-	var warnings []string
-	var errors []string
-	model := "Custom PostScript Printer"
-
-	lines := strings.Split(outStr, "\n")
-	for _, l := range lines {
-		l = strings.TrimSpace(l)
-		if strings.HasPrefix(l, "WARN:") {
-			warnings = append(warnings, strings.TrimPrefix(l, "WARN: "))
-		} else if strings.HasPrefix(l, "FAIL:") {
-			errors = append(errors, strings.TrimPrefix(l, "FAIL: "))
-		}
+	warnings, failures := parseCupstestppd(outStr)
+	if runErr != nil && len(failures) == 0 {
+		failures = append(failures, "cupstestppd rejected the file: "+runErr.Error())
 	}
+	model := "Custom PostScript Printer"
 
 	// Try extracting ModelName from raw content
 	for _, line := range bytes.Split(content, []byte("\n")) {
@@ -1223,16 +1301,36 @@ func (a *CLIAdapter) ValidatePPD(content []byte) (*PPDValidationResult, error) {
 	// Security inspection for prohibited or hazardous directives (CVE-2024-47176 mitigation)
 	secWarnings, secErrors := InspectDangerousPPDDirectives(content)
 	warnings = append(warnings, secWarnings...)
-	errors = append(errors, secErrors...)
+	failures = append(failures, secErrors...)
 
-	valid := runErr == nil && len(errors) == 0
+	valid := runErr == nil && len(failures) == 0
 
 	return &PPDValidationResult{
 		Valid:    valid,
 		Model:    model,
 		Warnings: warnings,
-		Errors:   errors,
+		Errors:   failures,
 	}, nil
+}
+
+// parseCupstestppd collects the failures and warnings in cupstestppd -v
+// output, which marks them "**FAIL**" and "WARN" ("FAIL:" and "WARN:" are
+// accepted too).
+func parseCupstestppd(out string) (warnings, failures []string) {
+	for _, l := range strings.Split(out, "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(l, "**FAIL**"):
+			failures = append(failures, strings.TrimSpace(strings.TrimPrefix(l, "**FAIL**")))
+		case strings.HasPrefix(l, "FAIL:"):
+			failures = append(failures, strings.TrimSpace(strings.TrimPrefix(l, "FAIL:")))
+		case strings.HasPrefix(l, "WARN:"):
+			warnings = append(warnings, strings.TrimSpace(strings.TrimPrefix(l, "WARN:")))
+		case strings.HasPrefix(l, "WARN "):
+			warnings = append(warnings, strings.TrimSpace(strings.TrimPrefix(l, "WARN")))
+		}
+	}
+	return warnings, failures
 }
 
 // GetServerSettings fetches global cupsctl configurations.
