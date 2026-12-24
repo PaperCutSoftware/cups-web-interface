@@ -12,6 +12,7 @@ How cups-webui looks, reads and behaves. Follow it when you add or change a page
 ## Words
 
 - **Talk about printers, not CUPS internals.** Labels say "Name users see", not "printer-info". Internal names (queue name, device URI, PPD file) appear as small grey monospace text for those who need them.
+- **A long list of driver options shows one label per row.** The driver key appears on hover, and in small grey monospace only where two options share a label, so they can be told apart. Search matches keys too.
 - **Name a printer the way users see it.** Lead with its description (printer-info), and sort by it. In the queue list the queue name always sits under it in small grey monospace, even when the two are the same, so every row reads the same way.
 - **Sentence case** for titles, headings, labels and buttons: "Add print queue", not "Add Printer Queue".
 - **Buttons name the action**: "Create queue", "Duplicate queue", "Check default options". Not "Submit" or "OK".

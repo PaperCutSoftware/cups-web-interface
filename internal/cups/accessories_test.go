@@ -951,3 +951,30 @@ func TestMockAdapterAccessories(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyPPDDefaults(t *testing.T) {
+	ppd := ParsePPDSummary([]byte(`*PPD-Adobe: "4.3"
+*OpenUI *KMDuplex/Print Type: PickOne
+*DefaultKMDuplex: Double
+*KMDuplex Single/1-Sided: ""
+*KMDuplex Double/2-Sided: ""
+*CloseUI: *KMDuplex
+*OpenUI *ColorModel/Select Color: PickOne
+*DefaultColorModel: Gray
+*ColorModel CMYK/Full Color: ""
+*ColorModel Gray/Gray Scale: ""
+*CloseUI: *ColorModel
+`))
+	resp := &PrinterOptionsResponse{General: []PrinterOption{
+		{Key: "KMDuplex", CurrentValue: "Single"}, // the user's lpoptions disagree with the file
+		{Key: "ColorModel", CurrentValue: "Gray"},
+		{Key: "Resolution"}, // no *Default line
+	}}
+	ApplyPPDDefaults(resp, ppd)
+	want := []string{"Double", "Gray", ""}
+	for i, o := range resp.General {
+		if o.DriverDefault != want[i] {
+			t.Errorf("%s: DriverDefault = %q, want %q", o.Key, o.DriverDefault, want[i])
+		}
+	}
+}

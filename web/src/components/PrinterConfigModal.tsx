@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import {
   X,
   Sliders,
@@ -28,7 +28,8 @@ import { api } from '../api/client';
 import { DialogShell } from './DialogShell';
 import { AccessoriesPanel } from './AccessoriesPanel';
 import { installedCount } from '../utils/accessories';
-import { Select } from './Select';
+import { DefaultOptionsPanel, type DefaultsSaveResult } from './DefaultOptionsPanel';
+import { colourChoiceLabel, findEverydayOptions, startingValue } from '../utils/everydayDefaults';
 
 export type ConfigModalTab = 'preferences' | 'accessories' | 'audit' | 'details' | 'driver';
 
@@ -56,6 +57,11 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
   // Bumped after a driver swap so the accessories tab remounts with the new PPD's options.
   const [accessoryPanelVersion, setAccessoryPanelVersion] = useState(0);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+  // The values the form was loaded with, to count and send only what changed.
+  const [savedValues, setSavedValues] = useState<Record<string, string>>({});
+  // An option the admin picked for Sides when the driver has no standard one.
+  const [sidesKey, setSidesKey] = useState<string | undefined>(undefined);
+  const [defaultsResult, setDefaultsResult] = useState<DefaultsSaveResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -89,6 +95,8 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
     setSuccessMessage(null);
     setLoading(true);
     setAccessoryReport(null);
+    setSidesKey(undefined);
+    setDefaultsResult(null);
 
     // Seed queue details
     setDetailsURI(printer.uri || '');
@@ -130,13 +138,16 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
   function applyOptions(optsData: PrinterOptionsResponse) {
     setOptions(optsData);
     const initialValues: Record<string, string> = {};
+    // The driver file's default is what a copy of the queue starts from, so the form
+    // shows it rather than the logged-in user's own lpoptions.
     optsData.general.forEach((opt) => {
-      initialValues[opt.key] = opt.current_value || opt.default_value;
+      initialValues[opt.key] = startingValue(opt);
     });
     optsData.accessories.forEach((opt) => {
       initialValues[opt.key] = opt.current_value || opt.default_value;
     });
     setFormValues(initialValues);
+    setSavedValues(initialValues);
   }
 
   // Lazy load drivers when driver tab is selected
@@ -158,31 +169,67 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
     }
   };
 
+  const everyday = useMemo(() => findEverydayOptions(options?.general ?? [], sidesKey), [options, sidesKey]);
+  const twinKeys = new Set(everyday.colourTwins.map((o) => o.key));
+  // A colour choice also moves its twin, so the two count as one change.
+  const changedKeys = (options?.general ?? [])
+    .map((o) => o.key)
+    .filter((k) => formValues[k] !== savedValues[k]);
+  const changeCount = changedKeys.filter((k) => !twinKeys.has(k)).length;
+
   if (!printer) return null;
 
-  const handleValueChange = (key: string, val: string) => {
-    setFormValues((prev) => ({ ...prev, [key]: val }));
-    setSuccessMessage(null);
+  const handleDefaultsChange = (changes: Record<string, string>) => {
+    setFormValues((prev) => ({ ...prev, ...changes }));
+    setDefaultsResult(null);
   };
 
-  // Save Options (Preferences or Accessories)
+  // Save default options: only what changed, then read the driver file back.
   const handleSaveOptions = async () => {
-    if (!printer) return;
+    if (!printer || !options) return;
     setSaving(true);
     setError(null);
-    setSuccessMessage(null);
+    setDefaultsResult(null);
 
     try {
       // Only general options: installable options are hardware settings saved
       // (with a warning and provenance) in the Hardware Accessories tab.
-      const generalValues: Record<string, string> = {};
-      options?.general.forEach((opt) => {
-        if (formValues[opt.key] !== undefined) generalValues[opt.key] = formValues[opt.key];
-      });
-      await api.setPrinterOptions(printer.name, generalValues);
-      setSuccessMessage('Printer options saved successfully!');
+      const sent: Record<string, string> = {};
+      changedKeys.forEach((k) => (sent[k] = formValues[k]));
+      const { colour, size, sides } = everyday;
+      await api.setPrinterOptions(printer.name, sent);
       if (onSaveSuccess) onSaveSuccess();
-      setTimeout(() => setSuccessMessage(null), 3500);
+
+      let updated: PrinterOptionsResponse;
+      try {
+        updated = await api.getPrinterOptions(printer.name);
+      } catch {
+        // Saved, but not checked: the form keeps what was sent.
+        setSavedValues({ ...formValues });
+        setDefaultsResult({ summary: '', notTaken: [], checked: false });
+        return;
+      }
+      applyOptions(updated);
+      const byKey = new Map(updated.general.map((o) => [o.key, o]));
+      const valueOf = (key: string) => {
+        const o = byKey.get(key);
+        return o ? startingValue(o) : undefined;
+      };
+      const labelOf = (key: string) => {
+        const o = byKey.get(key);
+        const c = o?.choices.find((x) => x.name === valueOf(key));
+        return o && c ? (key === colour?.key ? colourChoiceLabel(o, c) : c.label) : '';
+      };
+      const notTaken = Object.keys(sent)
+        .filter((k) => byKey.get(k)?.driver_default !== undefined && valueOf(k) !== sent[k])
+        .map((k) => byKey.get(k)!.display_name);
+      // Only a value read from the driver file itself counts as checked.
+      const checked = Object.keys(sent).every((k) => byKey.get(k)?.driver_default !== undefined);
+      const parts = [size, colour, sides].filter(Boolean).map((o) => labelOf(o!.key)).filter(Boolean);
+      const everydayKeys = new Set([size, colour, sides, ...everyday.colourTwins].filter(Boolean).map((o) => o!.key));
+      const others = Object.keys(sent).filter((k) => !everydayKeys.has(k)).length;
+      if (others) parts.push(others === 1 ? 'and 1 other option' : `and ${others} other options`);
+      setDefaultsResult({ summary: parts.join(', '), notTaken, checked });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save options');
     } finally {
@@ -454,50 +501,17 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
             </div>
           ) : activeTab === 'preferences' ? (
             /* Tab 1: Default Options */
-            <div className="space-y-5">
-              {options?.general && options.general.length > 0 ? (
-                options.general.map((opt) => {
-                  const currentValue = formValues[opt.key] || opt.default_value;
-                  const selectId = `pref-opt-${opt.key}`;
-                  return (
-                    <div
-                      key={opt.key}
-                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-850/60 shadow-2xs space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <label
-                          htmlFor={selectId}
-                          className="text-xs font-semibold text-slate-800 dark:text-slate-200"
-                        >
-                          {opt.display_name}
-                        </label>
-                        <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                          {opt.key}
-                        </span>
-                      </div>
-
-                      <Select
-                        id={selectId}
-                        value={currentValue}
-                        onChange={(e) => handleValueChange(opt.key, e.target.value)}
-                        compact
-                        wrapperClassName="w-full"
-                      >
-                        {opt.choices.map((choice) => (
-                          <option key={choice.name} value={choice.name}>
-                            {choice.label} {choice.name === opt.default_value ? '(Factory Default)' : ''}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="text-center py-10 text-slate-500 dark:text-slate-400 text-xs">
-                  No configurable PPD default options found for this print queue.
-                </div>
-              )}
-            </div>
+            <DefaultOptionsPanel
+              options={options?.general ?? []}
+              values={formValues}
+              everyday={everyday}
+              onChange={handleDefaultsChange}
+              onPickSides={(key) => {
+                setSidesKey(key);
+                setDefaultsResult(null);
+              }}
+              result={defaultsResult}
+            />
           ) : activeTab === 'accessories' ? (
             /* Tab 2: Hardware Accessories (installable options) */
             <AccessoriesPanel
@@ -911,7 +925,11 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
               ? 'Audit verified via debug/macho'
               : activeTab === 'accessories'
                 ? 'Installable options are read from the queue PPD in CUPS'
-                : 'Changes apply immediately to CUPS queue'}
+                : activeTab === 'preferences'
+                  ? changeCount > 0
+                    ? `${changeCount} unsaved ${changeCount === 1 ? 'change' : 'changes'}`
+                    : ''
+                  : 'Changes apply immediately to CUPS queue'}
           </span>
 
           <div className="flex items-center space-x-2.5">
@@ -948,11 +966,11 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
               <button
                 type="button"
                 onClick={handleSaveOptions}
-                disabled={saving || loading}
+                disabled={saving || loading || changeCount === 0}
                 className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 transition shadow-xs cursor-pointer"
               >
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>Save Default Options</span>
+                <span>Save default options</span>
               </button>
             )}
           </div>
