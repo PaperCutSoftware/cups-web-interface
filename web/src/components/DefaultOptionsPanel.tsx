@@ -105,7 +105,8 @@ export const DefaultOptionsPanel: React.FC<DefaultOptionsPanelProps> = ({
             Everyday defaults
           </h3>
           <p className={`${hintClass} mt-1`}>
-            Saved in the queue's driver file, so they go with the queue when it's copied to other Macs.
+            Saved in the queue's driver file, so they go with the queue when it's copied to other Macs. Macs that add it over
+            the network take only the paper size; their colour and sides start from their own settings.
           </p>
 
           <div className="mt-4 space-y-4">

@@ -255,6 +255,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ options }),
     });
+    if (res.status === 404) throw new Error('CUPS no longer has this queue. It may have been deleted somewhere else.');
     return handleResponse<void>(res);
   },
 
