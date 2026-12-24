@@ -352,6 +352,18 @@ export const api = {
     return handleResponse<void>(res);
   },
 
+  // Swaps a queue to an uploaded .ppd or .ppd.gz. The server keeps the
+  // settings the new driver shares, as it does for a driver from the list.
+  async setPrinterDriverPPD(name: string, file: File): Promise<{ warning?: string }> {
+    const formData = new FormData();
+    formData.append('ppd', file);
+    const res = await apiFetch(`${API_BASE}/printers/${encodeURIComponent(name)}/driver`, {
+      method: 'PUT',
+      body: formData,
+    });
+    return handleResponse<{ warning?: string }>(res);
+  },
+
   async printTestPage(name: string): Promise<{ status: string; message: string; job_id: string }> {
     const res = await apiFetch(`${API_BASE}/printers/${encodeURIComponent(name)}/test-page`, {
       method: 'POST',

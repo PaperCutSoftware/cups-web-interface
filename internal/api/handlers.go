@@ -528,6 +528,23 @@ func (s *Server) handleSetPrinterDriver(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// lpadmin -p creates a queue that doesn't exist, so a swap on a queue
+	// deleted elsewhere would quietly make a new one with no address.
+	printers, err := s.adapter.GetPrinters()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check the print queue: "+err.Error())
+		return
+	}
+	if cups.FindPrinterFold(printers, name) == nil {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("no print queue named %q", name))
+		return
+	}
+
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		s.setPrinterDriverFromUpload(w, r, name)
+		return
+	}
+
 	var req struct {
 		Driver string `json:"driver"`
 	}
@@ -551,6 +568,54 @@ func (s *Server) handleSetPrinterDriver(w http.ResponseWriter, r *http.Request) 
 		"status":  "ok",
 		"message": "printer driver swapped successfully",
 	})
+}
+
+// setPrinterDriverFromUpload swaps a queue to a driver uploaded as "ppd"
+// (a .ppd or .ppd.gz), after the same checks as the validate endpoint.
+func (s *Server) setPrinterDriverFromUpload(w http.ResponseWriter, r *http.Request, name string) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxPPDUpload+64<<10)
+	if err := r.ParseMultipartForm(maxPPDUpload); err != nil {
+		writeError(w, http.StatusBadRequest, "failed to parse multipart form")
+		return
+	}
+	// Best effort: this only removes the form's temporary files.
+	defer r.MultipartForm.RemoveAll()
+	file, _, err := r.FormFile("ppd")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "missing 'ppd' file in form data")
+		return
+	}
+	defer file.Close()
+	ppd, err := readPPDUpload(file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := s.adapter.ValidatePPD(ppd)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !res.Valid {
+		writeError(w, http.StatusBadRequest, "the uploaded PPD didn't pass the checks: "+strings.Join(res.Errors, "; "))
+		return
+	}
+
+	warning, err := s.adapter.SetPrinterDriverPPD(name, ppd)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.events.Broadcast(SSEEvent{Type: "printer_update", Action: "driver_swap", Target: name})
+	resp := map[string]string{
+		"status":  "ok",
+		"message": "printer driver swapped successfully",
+	}
+	if warning != "" {
+		resp["warning"] = warning
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handlePrintTestPage(w http.ResponseWriter, r *http.Request) {

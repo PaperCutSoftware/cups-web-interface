@@ -517,6 +517,59 @@ func TestSetPrinterDriver(t *testing.T) {
 	}
 }
 
+func TestSetPrinterDriverUpload(t *testing.T) {
+	upload := func(t *testing.T, srv *Server, ppd []byte) *httptest.ResponseRecorder {
+		t.Helper()
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		fw, err := mw.CreateFormFile("ppd", "newer.ppd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write(ppd)
+		_ = mw.Close()
+		req := newTestReq(srv, "PUT", "/api/v1/printers/Office_LaserJet_Pro/driver", &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		return w
+	}
+
+	t.Run("a valid PPD swaps the driver", func(t *testing.T) {
+		srv, _ := setupTestServer()
+		w := upload(t, srv, []byte("*PPD-Adobe: \"4.3\"\n*NickName: \"Newer Model PS\"\n"))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		wGet := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(wGet, newTestReq(srv, "GET", "/api/v1/printers/Office_LaserJet_Pro", nil))
+		var p cups.Printer
+		_ = json.Unmarshal(wGet.Body.Bytes(), &p)
+		if p.Info != "Newer Model PS" {
+			t.Errorf("driver = %q, want the uploaded PPD's NickName", p.Info)
+		}
+	})
+
+	t.Run("a queue that doesn't exist answers 404", func(t *testing.T) {
+		srv, _ := setupTestServer()
+		req := newTestReq(srv, "PUT", "/api/v1/printers/Deleted_Elsewhere/driver", strings.NewReader(`{"driver":"everywhere"}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("a file that isn't a PPD is refused", func(t *testing.T) {
+		srv, _ := setupTestServer()
+		w := upload(t, srv, []byte("not a ppd"))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+}
+
 func TestPrintTestPage(t *testing.T) {
 	srv, _ := setupTestServer()
 

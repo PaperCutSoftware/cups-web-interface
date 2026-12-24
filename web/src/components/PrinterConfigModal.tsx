@@ -294,14 +294,21 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
     setSuccessMessage(null);
 
     try {
-      const targetDriver = selectedDriver ? selectedDriver.name : (uploadedPPD ? uploadedPPD.name : '');
-      if (!targetDriver) {
+      let warning: string | undefined;
+      if (selectedDriver) {
+        await api.setPrinterDriver(printer.name, selectedDriver.name);
+        setSuccessMessage(`Driver updated to "${selectedDriver.name}"!`);
+      } else if (uploadedPPD) {
+        // The file itself goes to the server; its name alone isn't a driver.
+        const res = await api.setPrinterDriverPPD(printer.name, uploadedPPD);
+        warning = res?.warning;
+        const done = `Driver updated to "${ppdValidation?.model || uploadedPPD.name}"!`;
+        setSuccessMessage(warning ? `${done} ${warning}` : done);
+      } else {
         setError('Please select a driver from the catalog or upload a custom PPD.');
         setSaving(false);
         return;
       }
-      await api.setPrinterDriver(printer.name, targetDriver);
-      setSuccessMessage(`Driver updated to "${targetDriver}"!`);
       // The new PPD changes the audit, the default options and the
       // accessories (manual values were re-applied by the server): reload all.
       const [updatedAudit, updatedOptions, updatedAccessories] = await Promise.all([
@@ -314,7 +321,8 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
       setAccessoryReport(updatedAccessories);
       setAccessoryPanelVersion((v) => v + 1);
       if (onSaveSuccess) onSaveSuccess();
-      setTimeout(() => setSuccessMessage(null), 3500);
+      // A warning stays until the admin moves on; a plain success fades.
+      if (!warning) setTimeout(() => setSuccessMessage(null), 3500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update driver');
     } finally {
@@ -955,7 +963,10 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
               <button
                 type="button"
                 onClick={handleSwapDriver}
-                disabled={saving || (!selectedDriver && !uploadedPPD)}
+                disabled={
+                  saving ||
+                  (!selectedDriver && (!uploadedPPD || validatingPPD || ppdValidation?.valid === false))
+                }
                 className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 transition shadow-xs cursor-pointer"
               >
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Layers className="w-3.5 h-3.5" />}
