@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/cups"
 	"github.com/PaperCutSoftware/cups-web-interface/internal/version"
@@ -408,6 +409,42 @@ func TestDeletePrinter(t *testing.T) {
 	srv.Handler().ServeHTTP(wGet, reqGet)
 	if wGet.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for deleted printer, got %d", wGet.Code)
+	}
+
+	// Deleting it again: the queue is gone, which the page treats as done.
+	reqAgain := newTestReq(srv, "DELETE", "/api/v1/printers/Office_LaserJet_Pro", nil)
+	wAgain := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wAgain, reqAgain)
+	if wAgain.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 deleting a missing printer, got %d: %s", wAgain.Code, wAgain.Body.String())
+	}
+}
+
+func TestCUPSReason(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "tool refusal keeps only what CUPS said",
+			err: fmt.Errorf("failed to delete printer X: %w",
+				&cups.CommandError{Name: "lpadmin", Args: []string{"-x", "X"}, Detail: "lpadmin: Forbidden."}),
+			want: "lpadmin: Forbidden.",
+		},
+		{
+			name: "tool error without stderr",
+			err:  &cups.CommandError{Name: "lpadmin", Detail: ""},
+			want: "command lpadmin [] failed: ",
+		},
+		{name: "not a tool", err: errors.New("invalid printer name"), want: "invalid printer name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cupsReason(tt.err); got != tt.want {
+				t.Errorf("cupsReason() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

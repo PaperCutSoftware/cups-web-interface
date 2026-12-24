@@ -339,3 +339,42 @@ func TestPPDReadFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestNoDestinations(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "lpstat with no queues",
+			err: &CommandError{Name: "lpstat", Args: []string{"-p", "-d", "-v", "-a"},
+				Detail: "lpstat: No destinations added. | lpstat: No destinations added."},
+			want: true,
+		},
+		{
+			name: "wrapped",
+			err: fmt.Errorf("listing: %w", &CommandError{Name: "lpstat",
+				Detail: "lpstat: No destinations added."}),
+			want: true,
+		},
+		{
+			name: "scheduler not running",
+			err:  &CommandError{Name: "lpstat", Detail: "lpstat: Scheduler is not running."},
+			want: false,
+		},
+		{
+			name: "plain error with the same words",
+			err:  errors.New("No destinations added"),
+			want: false,
+		},
+		{name: "nil", err: nil, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := noDestinations(tt.err); got != tt.want {
+				t.Errorf("noDestinations(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}

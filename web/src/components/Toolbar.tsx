@@ -158,6 +158,13 @@ export function SegmentedControl<K extends string>({
 export const toolbarButtonClass =
   'inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-semibold bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50';
 
+/**
+ * Toolbar button for an action that deletes something: white with red text, so it
+ * never looks like the green primary button that usually sits in its place.
+ */
+export const toolbarDangerButtonClass =
+  'inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-semibold bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 border border-slate-300 dark:border-slate-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer whitespace-nowrap';
+
 /** Primary toolbar button, for the one main action of a table. */
 export const toolbarPrimaryButtonClass =
   'inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-semibold bg-brand-600 hover:bg-brand-700 text-white transition-colors cursor-pointer whitespace-nowrap';

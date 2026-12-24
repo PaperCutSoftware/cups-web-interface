@@ -14,6 +14,9 @@ export const primaryButtonClass =
   'inline-flex items-center gap-2 h-8 px-3.5 rounded-md text-[13px] font-semibold bg-brand-600 hover:bg-brand-700 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 export const secondaryButtonClass =
   'inline-flex items-center h-8 px-3 rounded-md text-[13px] font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+/** The main button of a dialog that deletes something. */
+export const dangerButtonClass =
+  'inline-flex items-center gap-2 h-8 px-3.5 rounded-md text-[13px] font-semibold bg-rose-700 hover:bg-rose-800 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 export const linkButtonClass = 'text-[13px] font-semibold text-brand-700 dark:text-brand-400 hover:underline cursor-pointer';
 export const drawerPanelClass =
   'fixed inset-y-0 right-0 max-w-2xl w-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col border-l border-slate-200 dark:border-slate-800';

@@ -27,6 +27,7 @@ import {
   TableToolbar,
   tableCardClass,
   toolbarButtonClass,
+  toolbarDangerButtonClass,
   toolbarPrimaryButtonClass,
 } from './Toolbar';
 
@@ -38,6 +39,13 @@ interface PrinterTableProps {
   onPurge: (name: string) => Promise<void>;
   onConfigure: (printer: Printer, tab?: ConfigModalTab) => void;
   onDelete: (printer: Printer) => void;
+  /** Queue names ticked in the list. They stay ticked when a search or filter hides them. */
+  selected: ReadonlySet<string>;
+  onSelectedChange: (next: Set<string>) => void;
+  /** Opens the delete dialog for the ticked queues, in list order. */
+  onDeleteSelected: (printers: Printer[]) => void;
+  /** The queues couldn't be loaded at all: the empty table must not say there are none. */
+  loadFailed?: boolean;
   onDuplicate: (printer: Printer) => void;
   onAddPrinter: () => void;
   onOpenServerSettings: () => void;
@@ -65,6 +73,10 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
   onPurge,
   onConfigure,
   onDelete,
+  selected,
+  onSelectedChange,
+  onDeleteSelected,
+  loadFailed = false,
   onDuplicate,
   onAddPrinter,
   onOpenServerSettings,
@@ -194,6 +206,11 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
     items[next].focus();
   };
 
+  // In the order of the names users see; queues that show the same name follow their queue names.
+  const byShownName = (a: Printer, b: Printer) =>
+    shownName(a).localeCompare(shownName(b), undefined, { sensitivity: 'base' }) ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+
   const filteredPrinters = printers
     .filter((p) => !issueFilter || matchesIssueFilter(p, issueFilter))
     .filter((p) => {
@@ -207,12 +224,47 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
         (p.arch_readiness?.driver_model && p.arch_readiness.driver_model.toLowerCase().includes(q))
       );
     })
-    // In the order of the names users see; queues that show the same name follow their queue names.
-    .sort(
-      (a, b) =>
-        shownName(a).localeCompare(shownName(b), undefined, { sensitivity: 'base' }) ||
-        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-    );
+    .sort(byShownName);
+
+  // Selection. The header box works on the queues shown; ticked queues that a search or
+  // filter hides stay ticked, and the toolbar says how many of them there are.
+  const selectedPrinters = printers.filter((p) => selected.has(p.name)).sort(byShownName);
+  const shownSelected = filteredPrinters.filter((p) => selected.has(p.name)).length;
+  const hiddenSelected = selectedPrinters.length - shownSelected;
+  const allShownSelected = filteredPrinters.length > 0 && shownSelected === filteredPrinters.length;
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
+  // Where the last click on a row's box was, for Shift-click ranges.
+  const lastTickedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = shownSelected > 0 && !allShownSelected;
+    }
+  }, [shownSelected, allShownSelected]);
+
+  const toggleAllShown = () => {
+    const next = new Set(selected);
+    for (const p of filteredPrinters) {
+      if (allShownSelected) next.delete(p.name);
+      else next.add(p.name);
+    }
+    onSelectedChange(next);
+  };
+
+  // A Shift-click ticks or unticks every shown queue between it and the last box clicked.
+  const toggleRow = (name: string, shiftKey: boolean) => {
+    const tick = !selected.has(name);
+    const next = new Set(selected);
+    const from = lastTickedRef.current ? filteredPrinters.findIndex((p) => p.name === lastTickedRef.current) : -1;
+    const to = filteredPrinters.findIndex((p) => p.name === name);
+    const range = shiftKey && from >= 0 && to >= 0 ? filteredPrinters.slice(Math.min(from, to), Math.max(from, to) + 1) : [];
+    for (const p of range.length ? range : [{ name }]) {
+      if (tick) next.add(p.name);
+      else next.delete(p.name);
+    }
+    lastTickedRef.current = name;
+    onSelectedChange(next);
+  };
 
   const isEnabledSince = (msg?: string) => {
     if (!msg) return false;
@@ -319,27 +371,63 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
             />
           }
           actions={
-            <>
-              <button
-                type="button"
-                onClick={onOpenServerSettings}
-                className={toolbarButtonClass}
-                title="Configure CUPS daemon parameters (cupsctl)"
-              >
-                CUPS settings
-              </button>
-              <button
-                type="button"
-                onClick={onAddPrinter}
-                className={toolbarPrimaryButtonClass}
-                title="Create a new CUPS printer queue"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>Add print queue</span>
-              </button>
-            </>
+            selectedPrinters.length > 0 ? (
+              // While queues are ticked, the toolbar is about them: the count, Clear, Delete.
+              <>
+                <span className="text-sm text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  <strong className="font-bold text-slate-900 dark:text-white">{selectedPrinters.length} selected</strong>
+                  {hiddenSelected > 0 && ` (${hiddenSelected} not shown)`}
+                </span>
+                <span aria-hidden="true" className="text-slate-400">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectedChange(new Set())}
+                  className="text-sm font-semibold text-brand-700 dark:text-brand-400 underline underline-offset-2 hover:text-brand-800 dark:hover:text-brand-300 cursor-pointer"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteSelected(selectedPrinters)}
+                  className={toolbarDangerButtonClass}
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    Delete {selectedPrinters.length} {selectedPrinters.length === 1 ? 'queue' : 'queues'}…
+                  </span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenServerSettings}
+                  className={toolbarButtonClass}
+                  title="Configure CUPS daemon parameters (cupsctl)"
+                >
+                  CUPS settings
+                </button>
+                <button
+                  type="button"
+                  onClick={onAddPrinter}
+                  className={toolbarPrimaryButtonClass}
+                  title="Create a new CUPS printer queue"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Add print queue</span>
+                </button>
+              </>
+            )
           }
         />
+        {/* Always on the page, so screen readers announce the first tick too. */}
+        <p role="status" className="sr-only">
+          {selectedPrinters.length > 0
+            ? `${selectedPrinters.length} ${selectedPrinters.length === 1 ? 'queue' : 'queues'} selected`
+            : ''}
+        </p>
         {issueFilter && (
           <p className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-[13px] text-slate-600 dark:text-slate-300">
             Showing{' '}
@@ -360,7 +448,18 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-900/60 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider border-b border-slate-200 dark:border-slate-700">
-                <th className="py-3 px-4 sm:px-5">Printer</th>
+                <th className="w-0 py-3 pl-4 sm:pl-5 pr-0">
+                  <input
+                    ref={headerCheckboxRef}
+                    type="checkbox"
+                    checked={allShownSelected}
+                    onChange={toggleAllShown}
+                    disabled={filteredPrinters.length === 0}
+                    aria-label={`Select all ${filteredPrinters.length} shown ${filteredPrinters.length === 1 ? 'queue' : 'queues'}`}
+                    className="block w-4 h-4 accent-brand-600 cursor-pointer disabled:cursor-default"
+                  />
+                </th>
+                <th className="py-3 px-4">Printer</th>
                 <th className="hidden sm:table-cell py-3 px-4">Status</th>
                 <th className="hidden xl:table-cell py-3 px-4">Driver</th>
                 <th className="hidden lg:table-cell py-3 px-4">Location &amp; Connection</th>
@@ -371,9 +470,14 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
               {filteredPrinters.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <PrinterIcon className="w-8 h-8 mx-auto mb-2 opacity-40" aria-hidden="true" />
-                    {printers.length === 0 ? (
+                    {printers.length === 0 && loadFailed ? (
+                      <>
+                        <p className="font-semibold text-sm text-slate-900 dark:text-white">Couldn’t load the print queues</p>
+                        <p className="text-[13px] mt-0.5">The message above says why. The list fills in once CUPS answers.</p>
+                      </>
+                    ) : printers.length === 0 ? (
                       <>
                         <p className="font-semibold text-sm text-slate-900 dark:text-white">No print queues yet</p>
                         <p className="text-[13px] mt-0.5">Add print queue sets one up for a printer.</p>
@@ -402,15 +506,31 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
                   const alerts = (printer.alerts ?? []).filter(isShownAlert);
                   // Names this row in labels; the queue name tells apart queues that show the same name.
                   const rowLabel = shown !== printer.name ? `${shown} (${printer.name})` : shown;
+                  const isSelected = selected.has(printer.name);
 
                   return (
                     <tr
                       key={printer.name}
-                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/50 transition-colors"
+                      className={`transition-colors ${
+                        isSelected
+                          ? 'bg-brand-50/70 dark:bg-brand-950/30'
+                          : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/50'
+                      }`}
                     >
+                      {/* The tick carries the meaning; the row's tint only helps scanning. */}
+                      <td className="w-0 py-3 pl-4 sm:pl-5 pr-0 align-top">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => {}}
+                          onClick={(e) => toggleRow(printer.name, e.shiftKey)}
+                          aria-label={`Select ${rowLabel}`}
+                          className="block mt-0.5 w-4 h-4 accent-brand-600 cursor-pointer"
+                        />
+                      </td>
                       {/* Printer column: the name users see, with the queue name under it. It takes the
                           remaining width and truncates, so long names never push Actions out of view */}
-                      <td className="py-3 px-4 sm:px-5 w-full max-w-0 align-top">
+                      <td className="py-3 px-4 w-full max-w-0 align-top">
                         <div className="flex items-center space-x-3 min-w-[11rem]">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center space-x-2 flex-wrap gap-y-1">
