@@ -66,7 +66,7 @@ The **Hardware Accessories** tab lists the queue's installable options, installe
 - The value itself is stored by CUPS in the queue's PPD. Who set it, when, and the value it replaced are notes kept by this app in `~/.cups-webui/accessory-overrides.json`. **Undo manual settings** puts the old values back.
 - The notes belong to the macOS account running the service and stay on this Mac: another admin account, or a copy of the queue on another Mac, doesn't see them. "Set by" is that account's name, and the file can be edited by it, so treat the notes as a reminder, not an audit log. For a record of who changed a queue, see CUPS's own log (`/var/log/cups/access_log`).
 - Notes are tied to the queue's CUPS identity (`printer-uuid`), so a queue deleted and re-created with the same name doesn't inherit them. Notes for deleted queues are removed. If the notes file is damaged or was written by a newer version of the app, the tab still shows the values from CUPS, but changes are refused until the file is fixed.
-- If the queue's driver is replaced from the app, manual values are applied again.
+- If the queue's driver is replaced from the app, manual values are applied again. Other defaults and accessory values are kept wherever the new driver has the same option and choice, whether the driver comes from the list or is uploaded.
 - For drivers in a small built-in table (currently "Generic Universal Mono"), **Ask the device for suggestions** reads the device's IPP attributes and fills in the form. Nothing is saved until you confirm.
 - The section isn't shown for driverless (AirPrint / IPP Everywhere) queues or for drivers without installable options.
 

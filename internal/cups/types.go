@@ -413,6 +413,10 @@ type Adapter interface {
 	DuplicatePrinter(source string, params DuplicatePrinterParams) ([]string, error)
 	ModifyPrinter(name string, params ModifyPrinterParams) error
 	SetPrinterDriver(name string, modelOrPPD string) error
+	// SetPrinterDriverPPD swaps an existing queue to an uploaded driver,
+	// already checked, keeping the settings the new driver shares. The
+	// warning says when they couldn't be kept.
+	SetPrinterDriverPPD(name string, ppd []byte) (warning string, err error)
 	PrintTestPage(name string) (string, error)
 	GetDrivers(search string) ([]DriverInfo, error)
 	ValidatePPD(content []byte) (*PPDValidationResult, error)

@@ -1246,6 +1246,23 @@ func (m *MockAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
 	return nil
 }
 
+// SetPrinterDriverPPD swaps a mock queue to an uploaded driver, named by the
+// PPD's NickName (or ModelName).
+func (m *MockAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, error) {
+	if len(ppd) == 0 {
+		return "", fmt.Errorf("the uploaded PPD is empty")
+	}
+	s := ParsePPDSummary(ppd)
+	model := s.NickName
+	if model == "" {
+		model = s.ModelName
+	}
+	if model == "" {
+		model = "Uploaded PPD"
+	}
+	return "", m.SetPrinterDriver(name, model)
+}
+
 // PrintTestPage generates a mock test page print job.
 func (m *MockAdapter) PrintTestPage(name string) (string, error) {
 	m.mu.Lock()

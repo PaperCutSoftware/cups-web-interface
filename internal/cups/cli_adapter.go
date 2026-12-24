@@ -992,7 +992,56 @@ func (a *CLIAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
 	} else {
 		args = append(args, "-m", modelOrPPD)
 	}
+	return a.swapDriver(ctx, name, args)
+}
 
+// SetPrinterDriverPPD swaps an existing queue to an uploaded driver. lpadmin
+// keeps nothing from the old driver when it is given a file (-P), unlike a
+// swap by name (-m), so the queue's defaults and accessories are carried over
+// here first, where the new driver has the same option and choice.
+func (a *CLIAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, error) {
+	if !IsValidPrinterName(name) {
+		return "", fmt.Errorf("invalid printer name: %q", name)
+	}
+	if len(ppd) == 0 {
+		return "", errors.New("the uploaded PPD is empty")
+	}
+
+	// If the queue's driver can't be read, the swap still goes ahead (warn,
+	// don't block): the queue then starts from the new driver's defaults.
+	warning := ""
+	if data, err := (&cliAccessorySource{a: a}).QueuePPD(name); err == nil && len(data) > 0 {
+		ppd, _ = CarryOverPPDDefaults(ppd, ParsePPDSummary(data).Defaults)
+	} else {
+		warning = "The queue's current driver couldn't be read, so its default options and accessories now start from the new driver's defaults."
+	}
+
+	// The driver goes to lpadmin through a private file of our own; a path
+	// is never taken from the request.
+	f, err := os.CreateTemp("", "cups-webui-upload-*.ppd")
+	if err != nil {
+		return "", fmt.Errorf("couldn't store the uploaded PPD: %w", err)
+	}
+	defer os.Remove(f.Name())
+	_, werr := f.Write(ppd)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return "", fmt.Errorf("couldn't store the uploaded PPD: %w", werr)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+	defer cancel()
+	if err := a.swapDriver(ctx, name, []string{"-p", name, "-P", f.Name()}); err != nil {
+		return "", err
+	}
+	return warning, nil
+}
+
+// swapDriver runs lpadmin with the driver arguments, then puts back the
+// admin's manual accessory settings.
+func (a *CLIAdapter) swapDriver(ctx context.Context, name string, args []string) error {
 	if _, err := a.runCommand(ctx, "lpadmin", args...); err != nil {
 		return fmt.Errorf("failed to update printer driver: %w", err)
 	}
