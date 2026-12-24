@@ -570,8 +570,20 @@ func (a *CLIAdapter) GetPrinterOptions(name string) (*PrinterOptionsResponse, er
 			RegroupByInstallable(resp, ppd)
 		}
 		ApplyPPDChoiceLabels(resp, ppd)
+		ApplyPPDDefaults(resp, ppd)
 	}
 	return resp, nil
+}
+
+// ApplyPPDDefaults sets each option's DriverDefault from the PPD's *Default lines.
+func ApplyPPDDefaults(resp *PrinterOptionsResponse, ppd *PPDSummary) {
+	apply := func(opts []PrinterOption) {
+		for i := range opts {
+			opts[i].DriverDefault = ppd.Defaults[opts[i].Key]
+		}
+	}
+	apply(resp.General)
+	apply(resp.Accessories)
 }
 
 // ApplyPPDChoiceLabels replaces choice names with the PPD's readable labels.

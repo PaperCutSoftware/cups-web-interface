@@ -199,6 +199,8 @@ export interface PrinterOption {
   display_name: string;
   default_value: string;
   current_value: string;
+  /** The *Default line in the queue's driver file: what a copy of the queue starts from. */
+  driver_default?: string;
   choices: OptionChoice[];
   group: 'general' | 'accessories' | string;
 }

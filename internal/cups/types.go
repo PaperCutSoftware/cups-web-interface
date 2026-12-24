@@ -278,12 +278,16 @@ type OptionChoice struct {
 
 // PrinterOption represents a configurable PPD option.
 type PrinterOption struct {
-	Key          string         `json:"key"`          // e.g. "PageSize", "Duplex"
-	DisplayName  string         `json:"display_name"` // e.g. "Media Size", "2-Sided Printing"
-	DefaultValue string         `json:"default_value"`
-	CurrentValue string         `json:"current_value"`
-	Choices      []OptionChoice `json:"choices"`
-	Group        string         `json:"group"` // "general", "accessories"
+	Key          string `json:"key"`          // e.g. "PageSize", "Duplex"
+	DisplayName  string `json:"display_name"` // e.g. "Media Size", "2-Sided Printing"
+	DefaultValue string `json:"default_value"`
+	CurrentValue string `json:"current_value"`
+	// DriverDefault is the option's *Default line in the queue's PPD file, read
+	// from the file itself. It's what a copy of the queue starts from, whereas
+	// CurrentValue can include the logged-in user's own lpoptions.
+	DriverDefault string         `json:"driver_default,omitempty"`
+	Choices       []OptionChoice `json:"choices"`
+	Group         string         `json:"group"` // "general", "accessories"
 }
 
 // PrinterOptionsResponse wraps options grouped for UI presentation.

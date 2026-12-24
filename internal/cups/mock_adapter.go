@@ -897,6 +897,15 @@ func (m *MockAdapter) GetPrinterOptions(name string) (*PrinterOptionsResponse, e
 	}
 	copy(copyResp.General, opts.General)
 	copy(copyResp.Accessories, opts.Accessories)
+	// The mock has no PPD file: its driver default is the saved value.
+	for _, list := range [][]PrinterOption{copyResp.General, copyResp.Accessories} {
+		for i := range list {
+			list[i].DriverDefault = list[i].CurrentValue
+			if list[i].DriverDefault == "" {
+				list[i].DriverDefault = list[i].DefaultValue
+			}
+		}
+	}
 
 	return copyResp, nil
 }
