@@ -168,8 +168,13 @@ func TestCLIAdapterSetPrinterOptions(t *testing.T) {
 		t.Skip("no choices for option")
 	}
 
-	// Put the option back afterwards.
-	if was := firstOpt.CurrentValue; was != "" {
+	// Put the driver file's value back afterwards: CurrentValue can be the
+	// account's own lpoptions value, which the save no longer writes.
+	was := firstOpt.DriverDefault
+	if was == "" {
+		was = firstOpt.CurrentValue
+	}
+	if was != "" {
 		t.Cleanup(func() {
 			if err := adapter.SetPrinterOptions(target, map[string]string{firstOpt.Key: was}); err != nil {
 				t.Errorf("couldn't set %s back to %q on %q: %v", firstOpt.Key, was, target, err)

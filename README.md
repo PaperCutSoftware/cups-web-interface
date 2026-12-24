@@ -56,6 +56,12 @@ Runs with simulated printers, queues, and diagnostic alerts without requiring ac
 
 ---
 
+## Default Options
+
+The **Default options** tab sets what a queue prints with when nobody chooses otherwise: paper size, colour and sides first, then every other option the driver has. Saving does the same as `lpadmin -p <queue> -o <Option>=<Choice>`: the values go into the queue's own driver file, so everyone printing to it gets them, and so does every copy of the queue. The app then reads the driver file back and says if CUPS didn't take a value.
+
+Your own `lpoptions` (`~/.cups/lpoptions`) are left alone, because a value there applies only to your printing on this Mac and would hide what everyone else gets. Earlier versions also saved there. If a queue prints differently from this Mac than from a copy, clear your own values for it with `lpoptions -x <queue>`.
+
 ## Setting Printer Accessories Manually
 
 A driver usually detects a printer's accessories (trays, stapler, hole punch, duplexer) only when the queue is added, and some drivers ask the printer over SNMP. When the queue points at an IPP server such as PaperCut Mobility Print, the Mac can't reach the printer, so those accessories stay "not installed" and features like stapling are unavailable.

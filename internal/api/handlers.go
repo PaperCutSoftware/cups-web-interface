@@ -293,6 +293,10 @@ func (s *Server) handleSetPrinterOptions(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := s.adapter.SetPrinterOptions(name, req.Options); err != nil {
+		if errors.Is(err, cups.ErrPrinterNotFound) {
+			writeError(w, http.StatusNotFound, fmt.Sprintf("no print queue named %q", name))
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
