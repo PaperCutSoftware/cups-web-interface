@@ -15,8 +15,9 @@ How cups-webui looks, reads and behaves. Follow it when you add or change a page
 - **Name a printer the way users see it.** Lead with its description (printer-info), and sort by it. In the queue list the queue name always sits under it in small grey monospace, even when the two are the same, so every row reads the same way.
 - **Sentence case** for titles, headings, labels and buttons: "Add print queue", not "Add Printer Queue".
 - **Buttons name the action**: "Create queue", "Duplicate queue", "Check default options". Not "Submit" or "OK".
-- **Hints say what follows from a choice**, not what the label already says: "Usually off when PaperCut or Print Deploy manages it."
+- **Hints say what follows from a choice**, not what the label already says: "Usually off when print management software shares the printer instead."
 - **Examples go in the hint, not in the box.** A placeholder that looks like a value makes an empty field look filled in. The exception is a search box with a magnifier, whose placeholder is an instruction.
+- **Don't name products the admin may not know.** Say what happens instead: "they go with the queue when it's copied to other Macs", not the name of the tool that copies it.
 - **Errors say what to do**: "Enter the printer's address.", "Choose a driver."
 
 ## Layout

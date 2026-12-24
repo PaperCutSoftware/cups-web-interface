@@ -439,7 +439,7 @@ export const DuplicatePrinterModal: React.FC<DuplicatePrinterModalProps> = ({
                         ? `A queue named "${clash}" already exists. CUPS ignores upper and lower case in queue names.`
                         : needsQueueName
                           ? 'This name has no letters A–Z or digits to build a queue name from, so type one, such as OfficeLevel3.'
-                          : 'Used by CUPS, PaperCut and Print Deploy, and hard to change later. Letters and digits are safest.'}
+                          : 'Used by CUPS and print management software, and hard to change later. Letters and digits are safest.'}
                     </p>
                   </div>
                 ) : (
@@ -595,8 +595,8 @@ export const DuplicatePrinterModal: React.FC<DuplicatePrinterModalProps> = ({
                   <span>
                     <span className="block text-[13px] text-slate-700 dark:text-slate-300">Share on the network</span>
                     <span id="duplicate-shared-hint" className={`block ${hintClass} mt-0.5`}>
-                      Starts as the original's setting ({printer.is_shared ? 'on' : 'off'}). Usually off when PaperCut or
-                      Print Deploy manages it.
+                      Starts as the original's setting ({printer.is_shared ? 'on' : 'off'}). Usually off when print management
+                      software shares the printer instead.
                     </span>
                   </span>
                 </label>
