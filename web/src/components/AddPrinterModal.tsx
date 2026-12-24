@@ -325,7 +325,7 @@ export const AddPrinterModal: React.FC<AddPrinterModalProps> = ({
               <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
                 <h3 className={headingClass}>Next: default options</h3>
                 <p className={`${hintClass} mt-1`}>
-                  Set two-sided printing, paper size and colour now, so every job starts from them and Print Deploy copies them.
+                  Set two-sided printing, paper size and colour now, so every job starts from them, and they go with the queue when it's copied to other Macs.
                 </p>
               </div>
             </div>
@@ -409,7 +409,7 @@ export const AddPrinterModal: React.FC<AddPrinterModalProps> = ({
                     <p id="add-printer-name-hint" className={`${hintClass} mt-1`}>
                       {needsQueueName
                         ? 'This name has no letters A–Z or digits to build a queue name from, so type one, such as TokyoOffice.'
-                        : 'Used by CUPS, PaperCut and Print Deploy, and hard to change later. Letters and digits are safest.'}
+                        : 'Used by CUPS and print management software, and hard to change later. Letters and digits are safest.'}
                     </p>
                   </div>
                 ) : (
@@ -710,7 +710,7 @@ export const AddPrinterModal: React.FC<AddPrinterModalProps> = ({
                 <span>
                   <span className="block text-[13px] text-slate-700 dark:text-slate-300">Share on the network</span>
                   <span id="add-printer-shared-hint" className={`block ${hintClass} mt-0.5`}>
-                    Other computers can find and print to this queue. Usually off when PaperCut or Print Deploy manages it.
+                    Other computers can find and print to this queue. Usually off when print management software shares the printer instead.
                   </span>
                 </span>
               </label>
