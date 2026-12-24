@@ -2,8 +2,11 @@ package cups
 
 import (
 	"bufio"
+	"compress/gzip"
 	"debug/macho"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +68,32 @@ func FindPPDFile(printerName string) string {
 	return ""
 }
 
-// ParseAndInspectPPD extracts driver metadata and filters from a PPD file.
+// ErrDriverNotChecked means a driver has no PPD file to check, such as
+// "everywhere" or a driver that CUPS generates (drv:///).
+var ErrDriverNotChecked = errors.New("this driver has no PPD file to check")
+
+// DriverPPDPath returns the PPD file of a driver from the list (a name that
+// lpinfo -m gives, relative to /), or "" when it has none or the path is
+// outside the driver folders IsValidDriverOrPPD allows.
+func DriverPPDPath(driver string) string {
+	if !IsValidDriverOrPPD(driver) || strings.Contains(driver, "://") || driver == "raw" || driver == "everywhere" {
+		return ""
+	}
+	path := driver
+	if !filepath.IsAbs(path) {
+		path = "/" + path
+	}
+	if !IsValidDriverOrPPD(path) {
+		return ""
+	}
+	if info, err := os.Stat(path); err != nil || info.IsDir() {
+		return ""
+	}
+	return path
+}
+
+// ParseAndInspectPPD extracts driver metadata and filters from a PPD file,
+// which may be gzipped, as many installed drivers are.
 func ParseAndInspectPPD(printerName, ppdPath string) (*ArchAuditResult, error) {
 	file, err := os.Open(ppdPath)
 	if err != nil {
@@ -73,10 +101,21 @@ func ParseAndInspectPPD(printerName, ppdPath string) (*ArchAuditResult, error) {
 	}
 	defer file.Close()
 
+	br := bufio.NewReader(file)
+	var r io.Reader = br
+	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, err
+		}
+		defer zr.Close()
+		r = zr
+	}
+
 	var driverModel string
 	filterMap := make(map[string]bool)
 
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "*NickName:") {
@@ -102,6 +141,12 @@ func ParseAndInspectPPD(printerName, ppdPath string) (*ArchAuditResult, error) {
 				}
 			}
 		}
+	}
+
+	// A file that can't be read to the end could hide a filter, so say
+	// nothing rather than give a wrong answer.
+	if err := scanner.Err(); err != nil {
+		return nil, err
 	}
 
 	if driverModel == "" {

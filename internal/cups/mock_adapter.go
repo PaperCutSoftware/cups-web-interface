@@ -120,111 +120,51 @@ func NewMockAdapter() *MockAdapter {
 				Name:  "drv:///sample.drv/generic.ppd",
 				Make:  "Generic",
 				Model: "Generic PostScript Printer",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     1,
-				},
 			},
 			{
 				Name:  "drv:///sample.drv/laserjet.ppd",
 				Make:  "HP",
 				Model: "HP Color LaserJet Pro MFP M479fdw",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     2,
-				},
 			},
 			{
 				Name:  "hp-laserjet_enterprise_m608-ps.ppd",
 				Make:  "HP",
 				Model: "HP LaserJet Enterprise M608 Postscript",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     2,
-				},
 			},
 			{
 				Name:  "CNCUPSIRAC5840ZK.ppd",
 				Make:  "Canon",
 				Model: "Canon imageRUNNER ADVANCE DX C5840i UFR II",
-				ArchReadiness: ArchReadiness{
-					Status:          "rosetta_dependent",
-					Label:           "Intel Only (Rosetta 2)",
-					RosettaRequired: true,
-					BinaryCount:     1,
-				},
 			},
 			{
 				Name:  "Library/Printers/PPDs/Contents/Resources/Kyocera CS 205c.ppd",
 				Make:  "Kyocera",
 				Model: "Kyocera CS 205c (KPDL)",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     1,
-				},
 			},
 			{
 				Name:  "Library/Printers/PPDs/Contents/Resources/Kyocera TASKalfa 4003i.PPD",
 				Make:  "Kyocera",
 				Model: "Kyocera TASKalfa 4003i KPDL",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     1,
-				},
 			},
 			{
 				Name:  "xrxaltac8170.ppd",
 				Make:  "Xerox",
 				Model: "Xerox AltaLink C8170 PS",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     2,
-				},
 			},
 			{
 				Name:  "brother-HLL6400DW-cups-en.ppd",
 				Make:  "Brother",
 				Model: "Brother HL-L6400DW series CUPS",
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     1,
-				},
 			},
 			{
 				Name:  "zebra-zpl.ppd",
 				Make:  "Zebra",
 				Model: "Zebra ZPL Label Printer",
-				ArchReadiness: ArchReadiness{
-					Status:          "driverless",
-					Label:           "Driverless (AirPrint / IPP)",
-					RosettaRequired: false,
-					BinaryCount:     0,
-				},
 			},
 			{
 				Name:  "everywhere",
 				Make:  "Generic",
 				Model: "Driverless IPP Everywhere / AirPrint",
-				ArchReadiness: ArchReadiness{
-					Status:          "driverless",
-					Label:           "Driverless (AirPrint / IPP)",
-					RosettaRequired: false,
-					BinaryCount:     0,
-				},
 			},
 		},
 	}
@@ -1219,30 +1159,8 @@ func (m *MockAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
 	}
 
 	p.Info = modelOrPPD
-	lower := strings.ToLower(modelOrPPD)
-	if strings.Contains(lower, "canon") || strings.Contains(lower, "cncups") {
-		p.ArchReadiness = &ArchReadiness{
-			Status:          "rosetta_dependent",
-			Label:           "Intel Only (Rosetta 2)",
-			RosettaRequired: true,
-			BinaryCount:     1,
-		}
-	} else if strings.Contains(lower, "everywhere") {
-		p.ArchReadiness = &ArchReadiness{
-			Status:          "driverless",
-			Label:           "Driverless (AirPrint / IPP)",
-			RosettaRequired: false,
-			BinaryCount:     0,
-		}
-	} else {
-		p.ArchReadiness = &ArchReadiness{
-			Status:          "universal",
-			Label:           "Universal (Apple Silicon Ready)",
-			RosettaRequired: false,
-			BinaryCount:     2,
-		}
-	}
-
+	r := mockDriverArch(modelOrPPD)
+	p.ArchReadiness = &r
 	return nil
 }
 
@@ -1261,6 +1179,37 @@ func (m *MockAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, erro
 		model = "Uploaded PPD"
 	}
 	return "", m.SetPrinterDriver(name, model)
+}
+
+// mockDriverArch stands in for checking a driver's programs: Canon drivers
+// are Intel only, "everywhere" is driverless, and the rest are universal.
+func mockDriverArch(driver string) ArchReadiness {
+	lower := strings.ToLower(driver)
+	switch {
+	case strings.Contains(lower, "canon") || strings.Contains(lower, "cncups"):
+		return ArchReadiness{Status: "rosetta_dependent", Label: "Intel Only (Rosetta 2)", RosettaRequired: true, BinaryCount: 1}
+	case strings.Contains(lower, "everywhere"):
+		return ArchReadiness{Status: "driverless", Label: "Driverless (AirPrint / IPP)", BinaryCount: 0}
+	default:
+		return ArchReadiness{Status: "universal", Label: "Universal (Apple Silicon Ready)", BinaryCount: 2}
+	}
+}
+
+// GetDriverAudit returns a mock check of one driver. Drivers CUPS generates
+// (drv:///) and "everywhere" have no PPD file, as on a real Mac.
+func (m *MockAdapter) GetDriverAudit(driver string) (*ArchAuditResult, error) {
+	if strings.Contains(driver, "://") || driver == "everywhere" || driver == "raw" {
+		return nil, ErrDriverNotChecked
+	}
+	r := mockDriverArch(driver)
+	return &ArchAuditResult{
+		DriverModel:     driver,
+		PPDPath:         "/" + driver,
+		Status:          r.Status,
+		Label:           r.Label,
+		RosettaRequired: r.RosettaRequired,
+		Binaries:        []BinaryInfo{},
+	}, nil
 }
 
 // PrintTestPage generates a mock test page print job.

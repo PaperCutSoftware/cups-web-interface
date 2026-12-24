@@ -363,10 +363,9 @@ type ModifyPrinterParams struct {
 
 // DriverInfo describes an available printer driver/model.
 type DriverInfo struct {
-	Name          string        `json:"name"`  // e.g. "drv:///sample.drv/laserjet.ppd" or "everywhere"
-	Make          string        `json:"make"`  // e.g. "HP" or "Generic"
-	Model         string        `json:"model"` // Human-readable e.g. "HP Color LaserJet Pro M479fdw"
-	ArchReadiness ArchReadiness `json:"arch_readiness"`
+	Name  string `json:"name"`  // e.g. "drv:///sample.drv/laserjet.ppd" or "everywhere"
+	Make  string `json:"make"`  // e.g. "HP" or "Generic"
+	Model string `json:"model"` // Human-readable e.g. "HP Color LaserJet Pro M479fdw"
 }
 
 // PPDValidationResult holds syntax and directive check results from cupstestppd.
@@ -425,6 +424,8 @@ type Adapter interface {
 	GetPrinterOptions(name string) (*PrinterOptionsResponse, error)
 	SetPrinterOptions(name string, options map[string]string) error
 	GetPrinterAudit(name string) (*ArchAuditResult, error)
+	// GetDriverAudit checks one driver from the list before it is used.
+	GetDriverAudit(driver string) (*ArchAuditResult, error)
 	GetFleetAudit() (*FleetAuditSummary, error)
 	// GetLogs lists the newest entries matching q from the last q.Hours of
 	// the CUPS error log, and counts problems over that whole period.

@@ -322,7 +322,6 @@ export interface DriverInfo {
   name: string;
   make: string;
   model: string;
-  arch_readiness: ArchReadiness;
 }
 
 export interface PPDValidationResult {

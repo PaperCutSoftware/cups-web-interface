@@ -570,6 +570,31 @@ func TestSetPrinterDriverUpload(t *testing.T) {
 	})
 }
 
+func TestGetDriverAudit(t *testing.T) {
+	srv, _ := setupTestServer()
+	get := func(driver string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, newTestReq(srv, "GET", "/api/v1/drivers/audit?driver="+url.QueryEscape(driver), nil))
+		return w
+	}
+
+	w := get("CNCUPSIRAC5840ZK.ppd")
+	var audit cups.ArchAuditResult
+	if err := json.Unmarshal(w.Body.Bytes(), &audit); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("expected 200 with an audit, got %d: %s", w.Code, w.Body.String())
+	}
+	if !audit.RosettaRequired || audit.Status != "rosetta_dependent" {
+		t.Errorf("expected the Canon driver to need Rosetta 2, got %+v", audit)
+	}
+
+	if w := get("everywhere"); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "null" {
+		t.Errorf("a driver with no PPD file should answer null, got %d: %s", w.Code, w.Body.String())
+	}
+	if w := get("-x"); w.Code != http.StatusBadRequest {
+		t.Errorf("an invalid driver should answer 400, got %d", w.Code)
+	}
+}
+
 func TestPrintTestPage(t *testing.T) {
 	srv, _ := setupTestServer()
 

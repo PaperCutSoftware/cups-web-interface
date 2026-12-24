@@ -157,10 +157,6 @@ Model:  name = everywhere
 		t.Errorf("expected Model 'Kyocera CS 205c (KPDL)', got %q", d0.Model)
 	}
 
-	d1 := drivers[1]
-	if d1.ArchReadiness.Status != "driverless" {
-		t.Errorf("expected driverless status, got %s", d1.ArchReadiness.Status)
-	}
 }
 
 func TestParseLPInfoShortOutput(t *testing.T) {
