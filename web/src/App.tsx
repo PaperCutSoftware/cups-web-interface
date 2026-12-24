@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from './api/client';
 import type { Printer, Job, SystemStatus } from './types/cups';
 import { Navbar } from './components/Navbar';
@@ -6,7 +6,7 @@ import { PrinterTable } from './components/PrinterTable';
 import { JobQueueTable } from './components/JobQueueTable';
 import { StuckJobsBanner } from './components/StuckJobsBanner';
 import { PrinterConfigModal, type ConfigModalTab } from './components/PrinterConfigModal';
-import { DeletePrinterModal } from './components/DeletePrinterModal';
+import { DeletePrinterModal, type DeleteOutcome } from './components/DeletePrinterModal';
 import { DuplicatePrinterModal } from './components/DuplicatePrinterModal';
 import { FleetAuditModal } from './components/FleetAuditModal';
 import { AddPrinterModal } from './components/AddPrinterModal';
@@ -17,12 +17,16 @@ import { logPeriodCovering } from './utils/format';
 import { shownName } from './utils/queueName';
 import { summarizeIssues, type IssueFilter } from './utils/queueIssues';
 import {
-  Printer as PrinterIcon,
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
   Pause,
 } from 'lucide-react';
+
+// How long live updates must pause before the page refreshes, and the longest a burst of
+// them can hold a refresh back.
+const EVENT_PAUSE_MS = 250;
+const EVENT_MAX_WAIT_MS = 1000;
 
 export function App() {
   const [printers, setPrinters] = useState<Printer[]>([]);
@@ -70,8 +74,13 @@ export function App() {
   // Which setting to focus when the dialog opens from a link, such as the Logs page's.
   const [serverSettingsFocus, setServerSettingsFocus] = useState<'log_level' | undefined>(undefined);
 
-  // Delete printer modal state
-  const [deleteModalPrinter, setDeleteModalPrinter] = useState<Printer | null>(null);
+  // Queues ticked in the list, by queue name.
+  const [selectedQueues, setSelectedQueues] = useState<Set<string>>(new Set());
+  // The queues the delete dialog is for, taken when it opens; each opening gets a new
+  // key, so it starts fresh. fromSelection: they came from the ticked queues.
+  const [deleteTargets, setDeleteTargets] = useState<Printer[]>([]);
+  const [deleteFromSelection, setDeleteFromSelection] = useState(false);
+  const [deleteSession, setDeleteSession] = useState(0);
   // The queue being duplicated stays set after the dialog closes, so it can
   // animate out; each opening gets a new key, so it starts fresh.
   const [duplicateModalPrinter, setDuplicateModalPrinter] = useState<Printer | null>(null);
@@ -106,7 +115,16 @@ export function App() {
     }, 3500);
   };
 
+  // Refreshes can overlap (live updates, polling, actions). An answer is used only if no newer
+  // refresh has been shown yet, so a slow older one can't bring back a queue that has just been
+  // deleted. Each answer still counts when every refresh is slow, so the list never freezes.
+  const fetchCount = useRef(0);
+  const lastShownFetch = useRef(0);
+  const fetchesRunning = useRef(0);
+
   const fetchData = useCallback(async (isInitial = false) => {
+    const request = ++fetchCount.current;
+    fetchesRunning.current++;
     if (isInitial) setLoading(true);
     try {
       const [sysStatus, prs, actJobs, compJobs] = await Promise.all([
@@ -115,18 +133,29 @@ export function App() {
         api.getJobs('active'),
         api.getJobs('completed'),
       ]);
+      if (request < lastShownFetch.current) return;
+      lastShownFetch.current = request;
       setStatus(sysStatus);
       const sortedPrs = [...prs].sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
       );
       setPrinters(sortedPrs);
+      // A queue that no longer exists (deleted here or elsewhere) can't stay ticked.
+      const names = new Set(sortedPrs.map((p) => p.name));
+      setSelectedQueues((prev) => {
+        const next = new Set([...prev].filter((name) => names.has(name)));
+        return next.size === prev.size ? prev : next;
+      });
       setActiveJobs(actJobs);
       setCompletedJobs(compJobs);
       setError(null);
     } catch (err: unknown) {
+      if (request < lastShownFetch.current) return;
+      lastShownFetch.current = request;
       const msg = err instanceof Error ? err.message : 'Failed to communicate with CUPS backend';
       setError(msg);
     } finally {
+      fetchesRunning.current--;
       if (isInitial) setLoading(false);
     }
   }, []);
@@ -134,19 +163,31 @@ export function App() {
   useEffect(() => {
     fetchData(true);
 
-    // Real-time updates via Server-Sent Events (SSE)
+    // Real-time updates via Server-Sent Events (SSE). Events come in bursts (deleting 50
+    // queues sends 50), so a burst is answered with one refresh once it pauses for
+    // EVENT_PAUSE_MS, and at least every EVENT_MAX_WAIT_MS while it goes on.
+    let refreshTimer: number | undefined;
+    let burstStarted = 0;
     const unsubscribe = api.subscribeEvents((event) => {
       if (event.type === 'job_update' || event.type === 'printer_update') {
-        fetchData(false);
+        window.clearTimeout(refreshTimer);
+        if (!burstStarted) burstStarted = Date.now();
+        const wait = Math.max(0, Math.min(EVENT_PAUSE_MS, burstStarted + EVENT_MAX_WAIT_MS - Date.now()));
+        refreshTimer = window.setTimeout(() => {
+          burstStarted = 0;
+          fetchData(false);
+        }, wait);
       }
     });
 
-    // 5-second polling fallback
+    // 5-second polling fallback. Skipped while a refresh is still running, so a slow CUPS
+    // isn't asked again before it has answered.
     const interval = setInterval(() => {
-      fetchData(false);
+      if (fetchesRunning.current === 0) fetchData(false);
     }, 5000);
 
     return () => {
+      window.clearTimeout(refreshTimer);
       unsubscribe();
       clearInterval(interval);
     };
@@ -207,16 +248,43 @@ export function App() {
     }
   };
 
-  const handleDeletePrinter = async (name: string) => {
-    try {
-      await api.deletePrinter(name);
-      showToast(`Printer queue "${name}" deleted`);
-      await fetchData(false);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to delete printer queue';
-      showToast(msg, 'error');
-      throw err;
+  const openDeleteDialog = (targets: Printer[], fromSelection: boolean) => {
+    setDeleteTargets(targets);
+    setDeleteFromSelection(fromSelection);
+    setDeleteSession((n) => n + 1);
+    setIsDeleteModalOpen(true);
+  };
+
+  // Focus returns to whatever opened the delete dialog: the toolbar's Delete button or a
+  // row's "More options" button. Both go once their queues are gone, which drops focus to
+  // the top of the page; carry on from the search field instead.
+  const keepFocusInList = () => {
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      // Focus on the page itself, or still inside the dialog as it animates out.
+      if (!active || active === document.body || active.closest('[role="dialog"]')) {
+        document.getElementById('printer-search-input')?.focus();
+      }
+    }, 0);
+  };
+
+  const handleDeleteFinished = async ({ deleted, failed }: DeleteOutcome) => {
+    if (deleted.length > 0) {
+      setSelectedQueues((prev) => new Set([...prev].filter((name) => !deleted.includes(name))));
     }
+    // A refusal is shown in the dialog, which stays open; the toast is for full success.
+    if (failed.length === 0 && deleted.length > 0) {
+      showToast(deleted.length === 1 ? `Printer queue "${deleted[0]}" deleted` : `${deleted.length} print queues deleted`);
+    }
+    await fetchData(false);
+    // The refresh removes the deleted rows, and with them any button focus went back to.
+    // After a refusal the dialog stays open and keeps focus.
+    if (failed.length === 0) keepFocusInList();
+  };
+
+  const closeDeleteDialog = () => {
+    setIsDeleteModalOpen(false);
+    keepFocusInList();
   };
 
   // Job Actions
@@ -540,19 +608,10 @@ export function App() {
             <ErrorBoundary where="the Printers tab">
               {loading && printers.length === 0 ? (
                 <div className="h-64 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-6 animate-pulse" />
-              ) : printers.length === 0 ? (
-                <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center text-slate-500 dark:text-slate-400">
-                  <PrinterIcon className="w-10 h-10 mx-auto mb-3 opacity-40" aria-hidden="true" />
-                  <p className="font-semibold text-base text-slate-900 dark:text-white">
-                    No Printers Configured
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    CUPS does not currently have any active printer destinations registered.
-                  </p>
-                </div>
               ) : (
                 <PrinterTable
                   printers={printers}
+                  loadFailed={!!error && printers.length === 0}
                   onPause={handlePausePrinter}
                   onResume={handleResumePrinter}
                   onSetDefault={handleSetDefaultPrinter}
@@ -562,10 +621,10 @@ export function App() {
                     setConfigModalTab(tab || 'preferences');
                     setIsConfigModalOpen(true);
                   }}
-                  onDelete={(p) => {
-                    setDeleteModalPrinter(p);
-                    setIsDeleteModalOpen(true);
-                  }}
+                  onDelete={(p) => openDeleteDialog([p], false)}
+                  selected={selectedQueues}
+                  onSelectedChange={setSelectedQueues}
+                  onDeleteSelected={(list) => openDeleteDialog(list, true)}
                   onDuplicate={(p) => {
                     setDuplicateModalPrinter(p);
                     setDuplicateSession((n) => n + 1);
@@ -670,12 +729,17 @@ export function App() {
         />
 
         {/* Delete Confirmation Modal */}
-        <DeletePrinterModal
-          printer={deleteModalPrinter}
-          isOpen={isDeleteModalOpen}
-          onClose={() => setIsDeleteModalOpen(false)}
-          onConfirmDelete={handleDeletePrinter}
-        />
+        {deleteTargets.length > 0 && (
+          <DeletePrinterModal
+            key={deleteSession}
+            printers={deleteTargets}
+            isOpen={isDeleteModalOpen}
+            onClose={closeDeleteDialog}
+            deleteQueue={(name) => api.deletePrinter(name)}
+            onFinished={handleDeleteFinished}
+            fromSelection={deleteFromSelection}
+          />
+        )}
 
         {/* Duplicate queue drawer */}
         {duplicateModalPrinter && (

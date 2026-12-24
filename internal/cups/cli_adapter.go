@@ -106,6 +106,16 @@ func (e *CommandError) Error() string {
 	return fmt.Sprintf("command %s %v failed: %s", e.Name, e.Args, e.Detail)
 }
 
+// noDestinations reports whether err is lpstat saying CUPS has no queues at all.
+// lpstat exits with an error then, but for a list of queues it only means the
+// list is empty: without this, deleting the last queue left the page showing
+// the queues it had before. Matching CUPS's English text is safe because every
+// CUPS tool runs under cupsLocale (locale.go).
+func noDestinations(err error) bool {
+	var cmdErr *CommandError
+	return errors.As(err, &cmdErr) && strings.Contains(cmdErr.Detail, "No destinations added")
+}
+
 // GetPrinters retrieves all printers and classes with their statuses, URIs, and details.
 func (a *CLIAdapter) GetPrinters() ([]Printer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
@@ -114,6 +124,9 @@ func (a *CLIAdapter) GetPrinters() ([]Printer, error) {
 	// 1. Fetch status: -p (printers), -d (default), -v (devices), -a (accepting)
 	statusOut, err := a.runCommand(ctx, "lpstat", "-p", "-d", "-v", "-a")
 	if err != nil {
+		if noDestinations(err) {
+			return []Printer{}, nil
+		}
 		return nil, fmt.Errorf("failed to execute lpstat: %w", err)
 	}
 
@@ -394,6 +407,12 @@ func (a *CLIAdapter) DeletePrinter(name string) error {
 
 	_, err := a.runCommand(ctx, "lpadmin", "-x", name)
 	if err != nil {
+		var cmdErr *CommandError
+		if errors.As(err, &cmdErr) && strings.Contains(cmdErr.Detail, "does not exist") {
+			// Deleted somewhere else: it's gone all the same, so its notes go too.
+			_ = a.accessories().ForgetQueue(name)
+			return fmt.Errorf("%w: %s", ErrPrinterNotFound, name)
+		}
 		return fmt.Errorf("failed to delete printer %s: %w", name, err)
 	}
 	// A new queue with the same name must not inherit manual accessory settings.
@@ -868,6 +887,10 @@ func (a *CLIAdapter) AddPrinter(params AddPrinterParams) error {
 // ErrQueueExists is returned when a queue with the requested name (compared
 // as CUPS does, ignoring case) already exists.
 var ErrQueueExists = errors.New("queue already exists")
+
+// ErrPrinterNotFound is returned by DeletePrinter when CUPS has no queue by
+// that name, for example because it was deleted somewhere else first.
+var ErrPrinterNotFound = errors.New("no such print queue")
 
 // addPrinterStepsTime bounds lpadmin when a queue is added. With the IPP
 // Everywhere driver lpadmin asks the printer for its capabilities and waits

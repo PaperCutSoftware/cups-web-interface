@@ -96,6 +96,17 @@ The dialog fills in the original's address, split into address, protocol and por
 
 ---
 
+## Deleting Several Queues at Once
+
+Tick the box at the start of each queue to delete, or the box in the header to tick every queue the list shows. Shift-click ticks a range. While queues are ticked, the toolbar shows how many and offers **Delete N queues...**.
+
+- The header box ticks only the queues shown. After a search, or after narrowing the list from the overview (such as "6 need Rosetta 2"), it ticks just those.
+- Ticked queues stay ticked when a search hides them, and the toolbar says how many aren't shown. The delete dialog counts them too.
+- The dialog names the first three queues and counts the rest. It warns when a queue has jobs waiting, which are cancelled, and when one is the default printer.
+- Queues are deleted one at a time with `lpadmin -x`. If CUPS refuses some, the others are still deleted, the refused ones are listed with CUPS's reason and stay ticked, and **Try again** retries just those. A queue that was already deleted somewhere else counts as deleted.
+
+---
+
 ## Logs and Diagnostics
 
 The **Logs & Diagnostics** tab reads CUPS's error log (`/var/log/cups/error_log`).

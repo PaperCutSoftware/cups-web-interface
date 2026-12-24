@@ -238,6 +238,9 @@ export const api = {
     const res = await apiFetch(`${API_BASE}/printers/${encodeURIComponent(name)}`, {
       method: 'DELETE',
     });
+    // 404: CUPS has no queue by that name, usually because it was deleted somewhere else
+    // since the list last refreshed. The queue is gone, which is what was asked for.
+    if (res.status === 404) return;
     return handleResponse<void>(res);
   },
 

@@ -127,6 +127,16 @@ func (s *Server) handlePurgePrinter(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// cupsReason is what a CUPS tool said when it refused, without the command
+// line around it ("lpadmin: Forbidden."), or err's text when it wasn't a tool.
+func cupsReason(err error) string {
+	var cmdErr *cups.CommandError
+	if errors.As(err, &cmdErr) && cmdErr.Detail != "" {
+		return cmdErr.Detail
+	}
+	return err.Error()
+}
+
 func (s *Server) handleDeletePrinter(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !cups.IsValidPrinterName(name) {
@@ -135,7 +145,11 @@ func (s *Server) handleDeletePrinter(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.adapter.DeletePrinter(name); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		if errors.Is(err, cups.ErrPrinterNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, cupsReason(err))
 		return
 	}
 	s.events.Broadcast(SSEEvent{Type: "printer_update", Action: "delete", Target: name})

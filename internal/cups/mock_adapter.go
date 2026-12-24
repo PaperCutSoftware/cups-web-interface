@@ -790,7 +790,7 @@ func (m *MockAdapter) DeletePrinter(name string) error {
 	defer m.mu.Unlock()
 
 	if _, ok := m.printers[name]; !ok {
-		return fmt.Errorf("printer %q not found", name)
+		return fmt.Errorf("%w: %s", ErrPrinterNotFound, name)
 	}
 
 	delete(m.printers, name)
