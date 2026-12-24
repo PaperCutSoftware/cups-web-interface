@@ -84,6 +84,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/printers/{name}/audit", s.handleGetPrinterAudit)
 	s.mux.HandleFunc("GET /api/v1/audit/summary", s.handleGetFleetAudit)
 	s.mux.HandleFunc("GET /api/v1/drivers", s.handleGetDrivers)
+	s.mux.HandleFunc("GET /api/v1/drivers/audit", s.handleGetDriverAudit)
 	s.mux.HandleFunc("POST /api/v1/ppds/validate", s.handleValidatePPD)
 	s.mux.HandleFunc("GET /api/v1/server/settings", s.handleGetServerSettings)
 	s.mux.HandleFunc("PUT /api/v1/server/settings", s.handleSetServerSettings)

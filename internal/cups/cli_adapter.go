@@ -659,6 +659,18 @@ func (a *CLIAdapter) SetPrinterOptions(name string, options map[string]string) e
 	return nil
 }
 
+// GetDriverAudit checks one driver from the list (a name lpinfo -m gives)
+// the way GetPrinterAudit checks a queue: it reads the driver's PPD and the
+// architectures of the programs it runs. It returns ErrDriverNotChecked for a
+// driver with no PPD file to read, such as "everywhere" or a drv:/// driver.
+func (a *CLIAdapter) GetDriverAudit(driver string) (*ArchAuditResult, error) {
+	path := DriverPPDPath(driver)
+	if path == "" {
+		return nil, ErrDriverNotChecked
+	}
+	return ParseAndInspectPPD("", path)
+}
+
 // GetPrinterAudit inspects Mach-O slices and Rosetta 2 dependencies for a specific printer.
 func (a *CLIAdapter) GetPrinterAudit(name string) (*ArchAuditResult, error) {
 	return InspectPrinterArch(name)
@@ -1130,14 +1142,7 @@ func parseLPInfoLongOutput(out string) []DriverInfo {
 			if inModel && current.Name != "" {
 				drivers = append(drivers, current)
 			}
-			current = DriverInfo{
-				ArchReadiness: ArchReadiness{
-					Status:          "universal",
-					Label:           "Universal (Apple Silicon Ready)",
-					RosettaRequired: false,
-					BinaryCount:     1,
-				},
-			}
+			current = DriverInfo{}
 			inModel = true
 
 			rem := strings.TrimSpace(strings.TrimPrefix(lineTrimmed, "Model:"))
@@ -1187,25 +1192,6 @@ func parseLPInfoLongOutput(out string) []DriverInfo {
 		}
 		if drivers[i].Model == "" {
 			drivers[i].Model = drivers[i].Name
-		}
-
-		nameLower := strings.ToLower(drivers[i].Name)
-		modelLower := strings.ToLower(drivers[i].Model)
-
-		if strings.Contains(nameLower, "everywhere") || strings.Contains(modelLower, "everywhere") {
-			drivers[i].ArchReadiness = ArchReadiness{
-				Status:          "driverless",
-				Label:           "Driverless (AirPrint / IPP)",
-				RosettaRequired: false,
-				BinaryCount:     0,
-			}
-		} else if strings.Contains(nameLower, "canon") || strings.Contains(modelLower, "canon") || strings.Contains(nameLower, "cncups") {
-			drivers[i].ArchReadiness = ArchReadiness{
-				Status:          "rosetta_dependent",
-				Label:           "Intel Only (Rosetta 2)",
-				RosettaRequired: true,
-				BinaryCount:     1,
-			}
 		}
 	}
 
@@ -1258,34 +1244,10 @@ func parseLPInfoShortOutput(out string) []DriverInfo {
 			makeName = fields[0]
 		}
 
-		status := "universal"
-		label := "Universal (Apple Silicon Ready)"
-		rosetta := false
-		binCount := 1
-
-		nameLower := strings.ToLower(name)
-		modelLower := strings.ToLower(model)
-		if strings.Contains(nameLower, "everywhere") {
-			status = "driverless"
-			label = "Driverless (AirPrint / IPP)"
-			rosetta = false
-			binCount = 0
-		} else if strings.Contains(nameLower, "canon") || strings.Contains(modelLower, "canon") || strings.Contains(nameLower, "cncups") {
-			status = "rosetta_dependent"
-			label = "Intel Only (Rosetta 2)"
-			rosetta = true
-		}
-
 		drivers = append(drivers, DriverInfo{
 			Name:  name,
 			Make:  makeName,
 			Model: model,
-			ArchReadiness: ArchReadiness{
-				Status:          status,
-				Label:           label,
-				RosettaRequired: rosetta,
-				BinaryCount:     binCount,
-			},
 		})
 	}
 	return drivers

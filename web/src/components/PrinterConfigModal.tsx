@@ -28,6 +28,7 @@ import { api } from '../api/client';
 import { DialogShell } from './DialogShell';
 import { AccessoriesPanel } from './AccessoriesPanel';
 import { installedCount } from '../utils/accessories';
+import { DriverArchNote } from './DriverArchNote';
 import { DefaultOptionsPanel, type DefaultsSaveResult } from './DefaultOptionsPanel';
 import { colourChoiceLabel, findEverydayOptions, startingValue } from '../utils/everydayDefaults';
 
@@ -676,6 +677,11 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
                       <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span>Intel only</span>
                     </span>
+                  ) : (audit?.status || printer.arch_readiness?.status) === 'missing_binary' ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                      <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Programs missing</span>
+                    </span>
                   ) : (
                     <span className="text-xs text-slate-500 dark:text-slate-400">
                       {(audit?.status || printer.arch_readiness?.status) === 'driverless' ? 'Driverless' : 'Universal'}
@@ -739,23 +745,13 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="shrink-0">
-                          {d.arch_readiness.status === 'rosetta_dependent' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                              <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                              <span>Intel only</span>
-                            </span>
-                          ) : (
-                            <span className="text-xs text-slate-500 dark:text-slate-400">
-                              {d.arch_readiness.status === 'driverless' ? 'Driverless' : 'Universal'}
-                            </span>
-                          )}
-                        </div>
                       </button>
                     );
                   })
                 )}
               </div>
+
+              <DriverArchNote driver={selectedDriver?.name ?? null} />
 
               {/* Or upload custom PPD */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">

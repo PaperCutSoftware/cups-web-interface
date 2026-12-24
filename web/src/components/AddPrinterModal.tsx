@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
-import { X, Check, CheckCircle2, AlertTriangle, AlertCircle, Upload, Search, Loader2 } from 'lucide-react';
+import { X, Check, CheckCircle2, AlertCircle, Upload, Search, Loader2 } from 'lucide-react';
 import type { Printer, DriverInfo, PPDValidationResult, AddPrinterParams } from '../types/cups';
 import { api } from '../api/client';
 import { DialogShell } from './DialogShell';
@@ -22,6 +22,7 @@ import {
 } from './queueFormStyles';
 import { deriveQueueName, queueNameProblem, queuesShowingName, sanitizeQueueName, uniqueQueueName } from '../utils/queueName';
 import { SameNameWarning } from './SameNameWarning';
+import { DriverArchNote } from './DriverArchNote';
 
 interface AddPrinterModalProps {
   isOpen: boolean;
@@ -605,15 +606,9 @@ export const AddPrinterModal: React.FC<AddPrinterModalProps> = ({
                                     </div>
                                     <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">{d.name}</div>
                                   </div>
-                                  <div className="shrink-0 flex items-center gap-3">
-                                    {d.arch_readiness.status === 'rosetta_dependent' && (
-                                      <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300">
-                                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                                        Intel only
-                                      </span>
-                                    )}
-                                    {isSelected && <Check className="w-4 h-4 text-brand-600 dark:text-brand-400" aria-label="Selected" />}
-                                  </div>
+                                  {isSelected && (
+                                    <Check className="w-4 h-4 shrink-0 text-brand-600 dark:text-brand-400" aria-label="Selected" />
+                                  )}
                                 </button>
                               );
                             })
@@ -634,6 +629,7 @@ export const AddPrinterModal: React.FC<AddPrinterModalProps> = ({
                             )}
                           </p>
                         )}
+                        <DriverArchNote driver={selectedDriver?.name ?? null} />
                       </>
                     ) : (
                       <div className="space-y-3">

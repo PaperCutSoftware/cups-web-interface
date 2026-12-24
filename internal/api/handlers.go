@@ -320,6 +320,27 @@ func (s *Server) handleGetPrinterAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, audit)
 }
 
+// handleGetDriverAudit checks one driver from the list (?driver=<name>) for
+// Rosetta 2, before a queue uses it. It answers null for a driver with no
+// PPD file to check, so the page shows nothing rather than a guess.
+func (s *Server) handleGetDriverAudit(w http.ResponseWriter, r *http.Request) {
+	driver := strings.TrimSpace(r.URL.Query().Get("driver"))
+	if driver == "" || !cups.IsValidDriverOrPPD(driver) {
+		writeError(w, http.StatusBadRequest, "invalid driver")
+		return
+	}
+	audit, err := s.adapter.GetDriverAudit(driver)
+	if errors.Is(err, cups.ErrDriverNotChecked) {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, audit)
+}
+
 // handleGetFleetAudit returns global Rosetta 2 readiness summary across all queues.
 func (s *Server) handleGetFleetAudit(w http.ResponseWriter, r *http.Request) {
 	summary, err := s.adapter.GetFleetAudit()
