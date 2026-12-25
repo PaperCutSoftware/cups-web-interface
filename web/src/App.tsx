@@ -752,10 +752,12 @@ export function App() {
           }}
         />
 
+        {/* The dialogs below are siblings, so each key needs its own prefix: two counters
+            at the same number would share a key, and React would mix the dialogs up. */}
         {/* Delete Confirmation Modal */}
         {deleteTargets.length > 0 && (
           <DeletePrinterModal
-            key={deleteSession}
+            key={`delete-${deleteSession}`}
             printers={deleteTargets}
             isOpen={isDeleteModalOpen}
             onClose={closeDeleteDialog}
@@ -767,7 +769,7 @@ export function App() {
 
         {defaultsTargets.length > 0 && (
           <BulkDefaultsModal
-            key={defaultsSession}
+            key={`defaults-${defaultsSession}`}
             printers={defaultsTargets}
             isOpen={isDefaultsOpen}
             onClose={() => setIsDefaultsOpen(false)}
@@ -778,7 +780,7 @@ export function App() {
         {/* Duplicate queue drawer */}
         {duplicateModalPrinter && (
           <DuplicatePrinterModal
-            key={duplicateSession}
+            key={`duplicate-${duplicateSession}`}
             isOpen={isDuplicateOpen}
             printer={duplicateModalPrinter}
             existingPrinters={printers}
