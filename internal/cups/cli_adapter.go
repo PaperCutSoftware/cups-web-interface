@@ -621,10 +621,14 @@ func RegroupByInstallable(resp *PrinterOptionsResponse, ppd *PPDSummary) {
 	}
 }
 
-// SetPrinterOptions writes updated options via `lpoptions -p <name> -o <k>=<v> ...`.
-// SetPrinterOptions configures default PPD and queue options.
-// It uses `lpadmin -p <name> -o <key>=<value>` to modify the system PPD (*Default<Option>)
-// and `printers.conf` directly, ensuring cloning tools like PaperCut Print Deploy capture them.
+// SetPrinterOptions saves default options in the queue itself with
+// `lpadmin -p <name> -o <key>=<value>`: the *Default lines of its driver file
+// (/etc/cups/ppd/<name>.ppd), or printers.conf for options that aren't in the
+// PPD. Everyone printing to the queue gets them, and so does every copy. The
+// admin's own lpoptions are left alone: a value there would apply only to
+// their own printing on this Mac and hide what everyone else gets.
+// It returns ErrPrinterNotFound for a queue CUPS doesn't have, because
+// lpadmin -p would quietly create one that prints to /dev/null.
 func (a *CLIAdapter) SetPrinterOptions(name string, options map[string]string) error {
 	if !IsValidPrinterName(name) {
 		return fmt.Errorf("invalid printer name: %q", name)
@@ -647,15 +651,18 @@ func (a *CLIAdapter) SetPrinterOptions(name string, options map[string]string) e
 		args = append(args, "-o", fmt.Sprintf("%s=%s", k, v))
 	}
 
-	// 1. Commit options to the system PPD (/etc/cups/ppd/<name>.ppd) via lpadmin
-	_, err := a.runCommand(ctx, "lpadmin", args...)
-	if err != nil {
+	// CUPS has no conditional modify, so a queue deleted elsewhere between
+	// this check and lpadmin could still be recreated; the gap is milliseconds.
+	if _, err := a.runCommand(ctx, "lpstat", "-p", name); err != nil {
+		var cmdErr *CommandError
+		if errors.As(err, &cmdErr) && strings.Contains(cmdErr.Detail, "Invalid destination") {
+			return fmt.Errorf("%w: %s", ErrPrinterNotFound, name)
+		}
+		return fmt.Errorf("could not check the print queue %s: %w", name, err)
+	}
+	if _, err := a.runCommand(ctx, "lpadmin", args...); err != nil {
 		return fmt.Errorf("failed to set options for printer %s: %w", name, err)
 	}
-
-	// 2. Also keep user-level lpoptions synchronized
-	_, _ = a.runCommand(ctx, "lpoptions", args...)
-
 	return nil
 }
 

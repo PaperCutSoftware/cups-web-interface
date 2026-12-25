@@ -856,7 +856,7 @@ func (m *MockAdapter) SetPrinterOptions(name string, options map[string]string) 
 
 	opts, ok := m.options[name]
 	if !ok {
-		return fmt.Errorf("printer %q not found", name)
+		return fmt.Errorf("%w: %s", ErrPrinterNotFound, name)
 	}
 
 	for k, v := range options {

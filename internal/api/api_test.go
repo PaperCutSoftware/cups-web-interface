@@ -290,6 +290,17 @@ func TestEventBroadcaster(t *testing.T) {
 	}
 }
 
+func TestSetPrinterOptionsMissingQueue(t *testing.T) {
+	srv, _ := setupTestServer()
+	req := newTestReq(srv, "PUT", "/api/v1/printers/Deleted_Elsewhere/options", strings.NewReader(`{"options":{"PageSize":"A4"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestGetAndSetPrinterOptions(t *testing.T) {
 	srv, _ := setupTestServer()
 
