@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -1479,6 +1480,55 @@ func TestSecurityJobIDFlagInjection(t *testing.T) {
 
 	if w2.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 Bad Request for malicious job ID, got %d", w2.Code)
+	}
+}
+
+// TestEventsOutliveWriteTimeout checks that the event stream isn't cut off by
+// the server's WriteTimeout, which covers a whole response: the browser would
+// otherwise reconnect over and over and miss events sent in between.
+func TestEventsOutliveWriteTimeout(t *testing.T) {
+	srv, _ := setupTestServer()
+	ts := httptest.NewUnstartedServer(srv.Handler())
+	ts.Config.WriteTimeout = 200 * time.Millisecond
+	ts.Start()
+	defer ts.Close()
+
+	req, err := http.NewRequest("GET", ts.URL+"/api/v1/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "127.0.0.1:6310"
+	req.Header.Set("X-CUPS-WebUI-Token", srv.Token())
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	time.Sleep(3 * ts.Config.WriteTimeout)
+	srv.events.Broadcast(SSEEvent{Type: "printer_update", Target: "after_timeout"})
+
+	got := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if strings.Contains(sc.Text(), "after_timeout") {
+				got <- sc.Text()
+				return
+			}
+		}
+		got <- "stream ended: " + fmt.Sprint(sc.Err())
+	}()
+	select {
+	case line := <-got:
+		if !strings.Contains(line, "after_timeout") {
+			t.Fatalf("event sent after the write timeout didn't arrive: %s", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the event")
 	}
 }
 

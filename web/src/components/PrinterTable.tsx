@@ -44,6 +44,8 @@ interface PrinterTableProps {
   onSelectedChange: (next: Set<string>) => void;
   /** Opens the delete dialog for the ticked queues, in list order. */
   onDeleteSelected: (printers: Printer[]) => void;
+  /** Opens the Set defaults dialog for the ticked queues, in list order. */
+  onSetDefaultsSelected: (printers: Printer[]) => void;
   /** The queues couldn't be loaded at all: the empty table must not say there are none. */
   loadFailed?: boolean;
   onDuplicate: (printer: Printer) => void;
@@ -76,6 +78,7 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
   selected,
   onSelectedChange,
   onDeleteSelected,
+  onSetDefaultsSelected,
   loadFailed = false,
   onDuplicate,
   onAddPrinter,
@@ -372,7 +375,7 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
           }
           actions={
             selectedPrinters.length > 0 ? (
-              // While queues are ticked, the toolbar is about them: the count, Clear, Delete.
+              // While queues are ticked, the toolbar is about them: the count, Clear, and the bulk actions.
               <>
                 <span className="text-sm text-slate-600 dark:text-slate-300 whitespace-nowrap">
                   <strong className="font-bold text-slate-900 dark:text-white">{selectedPrinters.length} selected</strong>
@@ -387,6 +390,9 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
                   className="text-sm font-semibold text-brand-700 dark:text-brand-400 underline underline-offset-2 hover:text-brand-800 dark:hover:text-brand-300 cursor-pointer"
                 >
                   Clear
+                </button>
+                <button type="button" onClick={() => onSetDefaultsSelected(selectedPrinters)} className={toolbarButtonClass}>
+                  Set defaults…
                 </button>
                 <button
                   type="button"

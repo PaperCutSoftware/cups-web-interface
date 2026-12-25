@@ -7,6 +7,7 @@ import { JobQueueTable } from './components/JobQueueTable';
 import { StuckJobsBanner } from './components/StuckJobsBanner';
 import { PrinterConfigModal, type ConfigModalTab } from './components/PrinterConfigModal';
 import { DeletePrinterModal, type DeleteOutcome } from './components/DeletePrinterModal';
+import { BulkDefaultsModal, type BulkDefaultsOutcome } from './components/BulkDefaultsModal';
 import { DuplicatePrinterModal } from './components/DuplicatePrinterModal';
 import { FleetAuditModal } from './components/FleetAuditModal';
 import { AddPrinterModal } from './components/AddPrinterModal';
@@ -87,6 +88,10 @@ export function App() {
   const [isDuplicateOpen, setIsDuplicateOpen] = useState(false);
   const [duplicateSession, setDuplicateSession] = useState(0);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  // The ticked queues the Set defaults dialog is for, taken when it opens.
+  const [defaultsTargets, setDefaultsTargets] = useState<Printer[]>([]);
+  const [defaultsSession, setDefaultsSession] = useState(0);
+  const [isDefaultsOpen, setIsDefaultsOpen] = useState(false);
 
   // Dark mode (defaults to light mode)
   // Follow the system appearance until the user picks a theme with the toggle.
@@ -280,6 +285,24 @@ export function App() {
     // The refresh removes the deleted rows, and with them any button focus went back to.
     // After a refusal the dialog stays open and keeps focus.
     if (failed.length === 0) keepFocusInList();
+  };
+
+  const openDefaultsDialog = (targets: Printer[]) => {
+    setDefaultsTargets(targets);
+    setDefaultsSession((n) => n + 1);
+    setIsDefaultsOpen(true);
+  };
+
+  // The queues stay ticked, so another action can follow. The toast is for full success.
+  const handleDefaultsFinished = async ({ set, complete }: BulkDefaultsOutcome) => {
+    if (complete && set.length > 0) {
+      showToast(
+        set.length === 1
+          ? `Defaults set on "${set[0]}" and read back from its driver file`
+          : `Defaults set on ${set.length} queues and read back from their driver files`,
+      );
+    }
+    await fetchData(false);
   };
 
   const closeDeleteDialog = () => {
@@ -625,6 +648,7 @@ export function App() {
                   selected={selectedQueues}
                   onSelectedChange={setSelectedQueues}
                   onDeleteSelected={(list) => openDeleteDialog(list, true)}
+                  onSetDefaultsSelected={openDefaultsDialog}
                   onDuplicate={(p) => {
                     setDuplicateModalPrinter(p);
                     setDuplicateSession((n) => n + 1);
@@ -728,10 +752,12 @@ export function App() {
           }}
         />
 
+        {/* The dialogs below are siblings, so each key needs its own prefix: two counters
+            at the same number would share a key, and React would mix the dialogs up. */}
         {/* Delete Confirmation Modal */}
         {deleteTargets.length > 0 && (
           <DeletePrinterModal
-            key={deleteSession}
+            key={`delete-${deleteSession}`}
             printers={deleteTargets}
             isOpen={isDeleteModalOpen}
             onClose={closeDeleteDialog}
@@ -741,10 +767,20 @@ export function App() {
           />
         )}
 
+        {defaultsTargets.length > 0 && (
+          <BulkDefaultsModal
+            key={`defaults-${defaultsSession}`}
+            printers={defaultsTargets}
+            isOpen={isDefaultsOpen}
+            onClose={() => setIsDefaultsOpen(false)}
+            onFinished={handleDefaultsFinished}
+          />
+        )}
+
         {/* Duplicate queue drawer */}
         {duplicateModalPrinter && (
           <DuplicatePrinterModal
-            key={duplicateSession}
+            key={`duplicate-${duplicateSession}`}
             isOpen={isDuplicateOpen}
             printer={duplicateModalPrinter}
             existingPrinters={printers}

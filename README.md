@@ -58,9 +58,11 @@ Runs with simulated printers, queues, and diagnostic alerts without requiring ac
 
 ## Default Options
 
-The **Default options** tab sets what a queue prints with when nobody chooses otherwise: paper size, colour and sides first, then every other option the driver has. Saving does the same as `lpadmin -p <queue> -o <Option>=<Choice>`: the values go into the queue's own driver file, so everyone printing to it gets them, and so does every copy of the queue. The app then reads the driver file back and says if CUPS didn't take a value.
+The **Default options** tab sets what a queue prints with when nobody chooses otherwise: paper size, colour and sides first, then every other option the driver has. Saving does the same as `lpadmin -p <queue> -o <Option>=<Choice>`: the values go into the queue's own driver file, so everyone printing to it on this Mac gets them, and so does every copy of the queue. The app then reads the driver file back and says if CUPS didn't take a value.
 
 Your own `lpoptions` (`~/.cups/lpoptions`) are left alone, because a value there applies only to your printing on this Mac and would hide what everyone else gets. Earlier versions also saved there. If a queue prints differently from this Mac than from a copy, clear your own values for it with `lpoptions -x <queue>`.
+
+A shared queue passes on less. A Mac that adds it over the network (AirPrint or IPP) takes the paper size, but its colour and sides start from its own settings, and its print dialog usually sends those with each job. The queue's defaults fill in only what a job leaves out. To give other Macs every default, copy the queue to them instead.
 
 ## Setting Printer Accessories Manually
 
@@ -102,14 +104,21 @@ The dialog fills in the original's address, split into address, protocol and por
 
 ---
 
-## Deleting Several Queues at Once
+## Changing Several Queues at Once
 
-Tick the box at the start of each queue to delete, or the box in the header to tick every queue the list shows. Shift-click ticks a range. While queues are ticked, the toolbar shows how many and offers **Delete N queues...**.
+Tick the box at the start of each queue, or the box in the header to tick every queue the list shows. Shift-click ticks a range. While queues are ticked, the toolbar shows how many and offers **Set defaults...** and **Delete N queues...**.
 
 - The header box ticks only the queues shown. After a search, or after narrowing the list from the overview (such as "6 need Rosetta 2"), it ticks just those.
 - Ticked queues stay ticked when a search hides them, and the toolbar says how many aren't shown. The delete dialog counts them too.
 - The dialog names the first three queues and counts the rest. It warns when a queue has jobs waiting, which are cancelled, and when one is the default printer.
 - Queues are deleted one at a time with `lpadmin -x`. If CUPS refuses some, the others are still deleted, the refused ones are listed with CUPS's reason and stay ticked, and **Try again** retries just those. A queue that was already deleted somewhere else counts as deleted.
+
+**Set defaults...** sets paper size, colour and sides on every ticked queue at once.
+
+- Each row starts at **No change**. The choices are plain words, such as *Black and white* or *2-sided, long edge*, and each queue gets its own driver's choice that means the same, found the same way as in the queue's Default options. Paper size lists the sizes every ticked queue offers, matched by the paper they are rather than their label, so "US Letter", "8 1/2x11" and a driverless queue's Letter all count as Letter.
+- A queue whose driver can't take a choice, such as a black-and-white printer asked for colour, is left out of that row and keeps its earlier value. Under each row the dialog says how many queues it reaches and names those left out. **What each queue gets** shows the choice each driver will use before anything is saved.
+- The defaults are saved in each queue's driver file, as in [Default Options](#default-options). Each queue is read back from its driver file before the next one starts, since CUPS accepts a choice it doesn't change without complaint.
+- If every queue took every choice, the dialog closes and the queues stay ticked. Otherwise it lists the queues left out of a choice, and any CUPS refused, with **Try again** for those.
 
 ---
 

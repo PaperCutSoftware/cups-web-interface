@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, XCircle, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import type { Printer } from '../types/cups';
 import { shownName } from '../utils/queueName';
 import { DialogShell } from './DialogShell';
+import { BulkProgress, NamedQueues, RefusedList } from './BulkRun';
+import { joinNames, plural, useBulkRun } from '../utils/bulkRun';
 import { dangerButtonClass, secondaryButtonClass, titleClass } from './queueFormStyles';
 
 /*
@@ -20,9 +22,6 @@ import { dangerButtonClass, secondaryButtonClass, titleClass } from './queueForm
  * change under the admin while they read it, and the dialog doesn't flash
  * "Delete 0 queues" while it animates out.
  */
-
-/** How many queues the confirmation names before it gives a count instead. */
-const NAMED_QUEUES = 3;
 
 export interface DeleteOutcome {
   deleted: string[];
@@ -44,29 +43,6 @@ interface DeletePrinterModalProps {
 
 type Phase = 'confirm' | 'running' | 'result';
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "A", "A and B", "A, B and C", or "A, B, C and 2 others". */
-function joinNames(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? '';
-  if (names.length <= NAMED_QUEUES) {
-    return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-  }
-  const rest = names.length - NAMED_QUEUES;
-  return `${names.slice(0, NAMED_QUEUES).join(', ')} and ${plural(rest, 'other', 'others')}`;
-}
-
-const QueueName: React.FC<{ printer: Printer }> = ({ printer }) => (
-  <div className="min-w-0">
-    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate" title={shownName(printer)}>
-      {shownName(printer)}
-    </p>
-    <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate" title={printer.name}>
-      {printer.name}
-    </p>
-  </div>
-);
-
 const Warning: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className="flex items-start gap-2 text-[13px] leading-snug text-amber-800 dark:text-amber-300">
     <AlertTriangle className="w-4 h-4 mt-px shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
@@ -84,11 +60,10 @@ export const DeletePrinterModal: React.FC<DeletePrinterModalProps> = ({
 }) => {
   const titleId = useId();
   const [phase, setPhase] = useState<Phase>('confirm');
-  // The queues the current run works through: all of them, or the refused ones on Try again.
-  const [targets, setTargets] = useState<Printer[]>(printers);
-  const [done, setDone] = useState(0);
-  const [current, setCurrent] = useState<Printer | null>(null);
-  const [errors, setErrors] = useState<Map<string, string>>(new Map());
+  // The current run works through all the queues, or the refused ones on Try again.
+  const bulk = useBulkRun((p) => deleteQueue(p.name), 'CUPS refused to delete this queue.');
+  const { done, current, errors } = bulk;
+  const targets = bulk.targets.length ? bulk.targets : printers;
 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -107,25 +82,8 @@ export const DeletePrinterModal: React.FC<DeletePrinterModalProps> = ({
   };
 
   const run = async (queue: Printer[]) => {
-    setTargets(queue);
     setPhase('running');
-    setDone(0);
-    setErrors(new Map());
-    const deleted: string[] = [];
-    const refused = new Map<string, string>();
-    // One at a time: lpadmin removes one queue per call, and the count stays honest.
-    for (const printer of queue) {
-      setCurrent(printer);
-      try {
-        await deleteQueue(printer.name);
-        deleted.push(printer.name);
-      } catch (err) {
-        refused.set(printer.name, err instanceof Error ? err.message : 'CUPS refused to delete this queue.');
-        setErrors(new Map(refused));
-      }
-      setDone((n) => n + 1);
-    }
-    setCurrent(null);
+    const { done: deleted, failed: refused } = await bulk.run(queue);
     onFinished({ deleted, failed: [...refused.keys()] });
     if (refused.size === 0) {
       onClose();
@@ -195,18 +153,7 @@ export const DeletePrinterModal: React.FC<DeletePrinterModalProps> = ({
 
       {phase === 'confirm' && (
         <>
-          <ul className="border-t border-slate-100 dark:border-slate-800">
-            {printers.slice(0, NAMED_QUEUES).map((p) => (
-              <li key={p.name} className="py-2 border-b border-slate-100 dark:border-slate-800">
-                <QueueName printer={p} />
-              </li>
-            ))}
-            {printers.length > NAMED_QUEUES && (
-              <li className="py-2 text-[13px] text-slate-600 dark:text-slate-300">
-                and {plural(printers.length - NAMED_QUEUES, 'more queue', 'more queues')}
-              </li>
-            )}
-          </ul>
+          <NamedQueues printers={printers} />
           {(withJobs.length > 0 || defaultPrinter) && (
             <div className="space-y-2">
               {withJobs.length > 0 && <Warning>{jobsWarning}</Warning>}
@@ -225,49 +172,10 @@ export const DeletePrinterModal: React.FC<DeletePrinterModalProps> = ({
       )}
 
       {phase === 'running' && (
-        <div className="space-y-2">
-          <div
-            role="progressbar"
-            aria-label="Queues processed"
-            aria-valuemin={0}
-            aria-valuemax={total}
-            aria-valuenow={done}
-            className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"
-          >
-            <div
-              className="h-full bg-brand-600 dark:bg-brand-400 transition-[width] duration-200"
-              style={{ width: `${total ? (done / total) * 100 : 0}%` }}
-            />
-          </div>
-          {current && (
-            <p className="text-[13px] text-slate-500 dark:text-slate-400 truncate">
-              Now: {shownName(current)} <span className="font-mono text-xs">{current.name}</span>
-            </p>
-          )}
-          {errors.size > 0 && (
-            <p className="flex items-start gap-2 text-[13px] text-red-700 dark:text-red-400">
-              <XCircle className="w-4 h-4 mt-px shrink-0" aria-hidden="true" />
-              <span>
-                {plural(errors.size, 'queue', 'queues')} couldn’t be deleted so far. You’ll see why when it finishes.
-              </span>
-            </p>
-          )}
-        </div>
+        <BulkProgress total={total} done={done} current={current} failedSoFar={errors.size} failedText="couldn’t be deleted" />
       )}
 
-      {phase === 'result' && (
-        <ul className="border-t border-slate-100 dark:border-slate-800 max-h-64 overflow-y-auto">
-          {refusedPrinters.map((p) => (
-            <li key={p.name} className="py-2 border-b border-slate-100 dark:border-slate-800 flex items-start gap-2.5">
-              <XCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-700 dark:text-red-400" aria-hidden="true" />
-              <div className="min-w-0">
-                <QueueName printer={p} />
-                <p className="text-[13px] text-red-700 dark:text-red-400 mt-0.5">{errors.get(p.name)}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      {phase === 'result' && <RefusedList printers={refusedPrinters} errors={errors} />}
 
       <div className="flex items-center justify-end gap-2">
         {phase === 'result' ? (
