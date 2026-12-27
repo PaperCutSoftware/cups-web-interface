@@ -11,7 +11,6 @@ import {
   Sparkles,
   Layers,
   Upload,
-  Search,
   Network,
   Star,
 } from 'lucide-react';
@@ -29,6 +28,7 @@ import { DialogShell } from './DialogShell';
 import { AccessoriesPanel } from './AccessoriesPanel';
 import { installedCount } from '../utils/accessories';
 import { DriverArchNote } from './DriverArchNote';
+import { DriverPicker } from './DriverPicker';
 import { DefaultOptionsPanel, type DefaultsSaveResult } from './DefaultOptionsPanel';
 import { colourChoiceLabel, findEverydayOptions, startingValue } from '../utils/everydayDefaults';
 import { SwapDriverPreview, SwapDriverReport } from './SwapDriverReport';
@@ -86,10 +86,7 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
   const [detailsShared, setDetailsShared] = useState(false);
 
   // Driver Swapping State
-  const [driverCatalog, setDriverCatalog] = useState<DriverInfo[]>([]);
-  const [driverSearch, setDriverSearch] = useState('');
   const [selectedDriver, setSelectedDriver] = useState<DriverInfo | null>(null);
-  const [loadingDrivers, setLoadingDrivers] = useState(false);
   const [uploadedPPD, setUploadedPPD] = useState<File | null>(null);
   const [ppdValidation, setPpdValidation] = useState<PPDValidationResult | null>(null);
   const [validatingPPD, setValidatingPPD] = useState(false);
@@ -165,25 +162,6 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
     setFormValues(initialValues);
     setSavedValues(initialValues);
   }
-
-  // Lazy load drivers when driver tab is selected
-  useEffect(() => {
-    if (activeTab === 'driver' && driverCatalog.length === 0) {
-      loadDrivers('');
-    }
-  }, [activeTab, driverCatalog.length]);
-
-  const loadDrivers = async (search: string) => {
-    setLoadingDrivers(true);
-    try {
-      const list = await api.getDrivers(search);
-      setDriverCatalog(list);
-    } catch (err) {
-      console.error('Failed to load drivers:', err);
-    } finally {
-      setLoadingDrivers(false);
-    }
-  };
 
   const everyday = useMemo(() => findEverydayOptions(options?.general ?? [], sidesKey), [options, sidesKey]);
   const twinKeys = new Set(everyday.colourTwins.map((o) => o.key));
@@ -321,7 +299,8 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
       let warning: string | undefined;
       let driver: string;
       if (selectedDriver) {
-        await api.setPrinterDriver(printer.name, selectedDriver.name);
+        const res = await api.setPrinterDriver(printer.name, selectedDriver.name);
+        warning = res?.warning;
         driver = selectedDriver.model || selectedDriver.name;
       } else {
         // The file itself goes to the server; its name alone isn't a driver.
@@ -764,69 +743,14 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
                 </div>
               </div>
 
-              {/* Driver search input */}
-              <div className="relative">
-                <label htmlFor="config-driver-search" className="sr-only">
-                  Search installed drivers by make, model, or file
-                </label>
-                <Search className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                <input
-                  id="config-driver-search"
-                  type="text"
-                  value={driverSearch}
-                  onChange={(e) => {
-                    setDriverSearch(e.target.value);
-                    loadDrivers(e.target.value);
-                  }}
-                  placeholder="Search installed drivers by make, model, or file..."
-                  aria-label="Search installed drivers by make, model, or file"
-                  className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600"
-                />
-              </div>
-
-              {/* Drivers list */}
-              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
-                {loadingDrivers ? (
-                  <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400 flex items-center justify-center space-x-2">
-                    <Loader2 className="w-4 h-4 animate-spin text-brand-600" aria-hidden="true" />
-                    <span>Searching drivers...</span>
-                  </div>
-                ) : driverCatalog.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                    No drivers found.
-                  </div>
-                ) : (
-                  driverCatalog.map((d) => {
-                    const isSelected = selectedDriver?.name === d.name;
-                    return (
-                      <button
-                        key={d.name}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          setSelectedDriver(d);
-                          setSwapResult(null);
-                        }}
-                        className={`w-full text-left p-2.5 flex items-center justify-between text-xs transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-brand-50/80 dark:bg-brand-950/40 text-brand-900 dark:text-brand-100'
-                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <div className="truncate pr-3">
-                          <div className="font-semibold text-slate-900 dark:text-white truncate">
-                            {d.model}
-                          </div>
-                          <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
-                            {d.name}
-                          </div>
-                        </div>
-
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+              <DriverPicker
+                searchId="config-driver-search"
+                selected={selectedDriver}
+                onSelect={(d) => {
+                  setSelectedDriver(d);
+                  setSwapResult(null);
+                }}
+              />
 
               <DriverArchNote driver={selectedDriver?.name ?? null} />
 

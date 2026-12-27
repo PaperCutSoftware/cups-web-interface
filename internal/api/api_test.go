@@ -529,6 +529,33 @@ func TestSetPrinterDriver(t *testing.T) {
 	}
 }
 
+// A swap whose accessory step fails still changed the driver, so it answers
+// 200 with a warning, not an error that would read as "not updated".
+func TestSetPrinterDriverAccessoryStepFails(t *testing.T) {
+	srv, mock := setupTestServer()
+	mock.FailAccessoryReapply = errors.New("notes file is damaged")
+
+	req := newTestReq(srv, "PUT", "/api/v1/printers/Office_LaserJet_Pro/driver", strings.NewReader(`{"driver":"CNCUPSIRAC5840ZK.ppd"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	var resp map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(resp["warning"], "driver was updated") || !strings.Contains(resp["warning"], "notes file is damaged") {
+		t.Errorf("warning = %q, want it to say the driver was updated and why accessories weren't", resp["warning"])
+	}
+
+	wGet := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wGet, newTestReq(srv, "GET", "/api/v1/printers/Office_LaserJet_Pro", nil))
+	var p cups.Printer
+	_ = json.Unmarshal(wGet.Body.Bytes(), &p)
+	if p.Info != "CNCUPSIRAC5840ZK.ppd" {
+		t.Errorf("driver = %q, want the new one", p.Info)
+	}
+}
+
 func TestSetPrinterDriverUpload(t *testing.T) {
 	upload := func(t *testing.T, srv *Server, ppd []byte) *httptest.ResponseRecorder {
 		t.Helper()
@@ -546,6 +573,19 @@ func TestSetPrinterDriverUpload(t *testing.T) {
 		srv.Handler().ServeHTTP(w, req)
 		return w
 	}
+
+	t.Run("a failed accessory step is a warning, not an error", func(t *testing.T) {
+		srv, mock := setupTestServer()
+		mock.FailAccessoryReapply = errors.New("notes file is damaged")
+		w := upload(t, srv, []byte("*PPD-Adobe: \"4.3\"\n*NickName: \"Newer Model PS\"\n"))
+		var resp map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(resp["warning"], "notes file is damaged") {
+			t.Errorf("warning = %q, want the accessory step's reason", resp["warning"])
+		}
+	})
 
 	t.Run("a valid PPD swaps the driver", func(t *testing.T) {
 		srv, _ := setupTestServer()

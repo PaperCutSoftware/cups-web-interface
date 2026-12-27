@@ -411,7 +411,10 @@ type Adapter interface {
 	// warnings about settings that could not be copied exactly.
 	DuplicatePrinter(source string, params DuplicatePrinterParams) ([]string, error)
 	ModifyPrinter(name string, params ModifyPrinterParams) error
-	SetPrinterDriver(name string, modelOrPPD string) error
+	// SetPrinterDriver swaps an existing queue to a driver from the list.
+	// A warning means the driver was changed but a step after it failed,
+	// such as putting back the accessories set in this app.
+	SetPrinterDriver(name string, modelOrPPD string) (warning string, err error)
 	// SetPrinterDriverPPD swaps an existing queue to an uploaded driver,
 	// already checked, keeping the settings the new driver shares. The
 	// warning says when they couldn't be kept.

@@ -22,6 +22,10 @@ type MockAdapter struct {
 	launchAgentInstalled bool
 	logs                 []LogEntry
 
+	// FailAccessoryReapply, when set, makes the step after a driver swap fail
+	// the way a damaged notes file would, for tests.
+	FailAccessoryReapply error
+
 	// Accessories handles manually set installable options (in memory).
 	Accessories *AccessoryManager
 	accOnce     sync.Once
@@ -1149,18 +1153,18 @@ func (m *MockAdapter) ModifyPrinter(name string, params ModifyPrinterParams) err
 }
 
 // SetPrinterDriver updates a printer's active driver/PPD.
-func (m *MockAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
+func (m *MockAdapter) SetPrinterDriver(name string, modelOrPPD string) (string, error) {
 	return m.swapDriver(name, modelOrPPD, mockDriverOptions(modelOrPPD))
 }
 
 // swapDriver gives a mock queue a new driver and its options.
-func (m *MockAdapter) swapDriver(name, modelOrPPD string, next *PrinterOptionsResponse) error {
+func (m *MockAdapter) swapDriver(name, modelOrPPD string, next *PrinterOptionsResponse) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	p, exists := m.printers[name]
 	if !exists {
-		return fmt.Errorf("printer %q not found", name)
+		return "", fmt.Errorf("printer %q not found", name)
 	}
 
 	p.Info = modelOrPPD
@@ -1186,7 +1190,10 @@ func (m *MockAdapter) swapDriver(name, modelOrPPD string, next *PrinterOptionsRe
 		}
 	}
 	m.options[name] = next
-	return nil
+	if m.FailAccessoryReapply != nil {
+		return accessoriesNotPutBack(m.FailAccessoryReapply), nil
+	}
+	return "", nil
 }
 
 // GetDriverOptions returns a mock driver's options: the same generic driver
@@ -1241,7 +1248,7 @@ func (m *MockAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, erro
 	if model == "" {
 		model = "Uploaded PPD"
 	}
-	return "", m.swapDriver(name, model, DriverOptionsFromPPD(model, s))
+	return m.swapDriver(name, model, DriverOptionsFromPPD(model, s))
 }
 
 // mockDriverArch stands in for checking a driver's programs: Canon drivers

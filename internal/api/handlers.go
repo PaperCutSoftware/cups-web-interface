@@ -610,16 +610,23 @@ func (s *Server) handleSetPrinterDriver(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := s.adapter.SetPrinterDriver(name, req.Driver); err != nil {
+	// A warning means the driver was changed and a later step failed: the
+	// swap succeeded, so it isn't answered as an error.
+	warning, err := s.adapter.SetPrinterDriver(name, req.Driver)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-
-	s.events.Broadcast(SSEEvent{Type: "printer_update", Action: "driver_swap", Target: name})
-	writeJSON(w, http.StatusOK, map[string]string{
+	resp := map[string]string{
 		"status":  "ok",
 		"message": "printer driver swapped successfully",
-	})
+	}
+	if warning != "" {
+		resp["warning"] = warning
+	}
+
+	s.events.Broadcast(SSEEvent{Type: "printer_update", Action: "driver_swap", Target: name})
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // setPrinterDriverFromUpload swaps a queue to a driver uploaded as "ppd"

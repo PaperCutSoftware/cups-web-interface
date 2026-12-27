@@ -8,6 +8,7 @@ import { StuckJobsBanner } from './components/StuckJobsBanner';
 import { PrinterConfigModal, type ConfigModalTab } from './components/PrinterConfigModal';
 import { DeletePrinterModal, type DeleteOutcome } from './components/DeletePrinterModal';
 import { BulkDefaultsModal, type BulkDefaultsOutcome } from './components/BulkDefaultsModal';
+import { BulkDriverModal, type BulkDriverOutcome } from './components/BulkDriverModal';
 import { DuplicatePrinterModal } from './components/DuplicatePrinterModal';
 import { FleetAuditModal } from './components/FleetAuditModal';
 import { AddPrinterModal } from './components/AddPrinterModal';
@@ -92,6 +93,10 @@ export function App() {
   const [defaultsTargets, setDefaultsTargets] = useState<Printer[]>([]);
   const [defaultsSession, setDefaultsSession] = useState(0);
   const [isDefaultsOpen, setIsDefaultsOpen] = useState(false);
+  // The ticked queues the Update driver dialog is for, taken when it opens.
+  const [driverTargets, setDriverTargets] = useState<Printer[]>([]);
+  const [driverSession, setDriverSession] = useState(0);
+  const [isDriverOpen, setIsDriverOpen] = useState(false);
 
   // Dark mode (defaults to light mode)
   // Follow the system appearance until the user picks a theme with the toggle.
@@ -300,6 +305,24 @@ export function App() {
         set.length === 1
           ? `Defaults set on "${set[0]}" and read back from its driver file`
           : `Defaults set on ${set.length} queues and read back from their driver files`,
+      );
+    }
+    await fetchData(false);
+  };
+
+  const openDriverDialog = (targets: Printer[]) => {
+    setDriverTargets(targets);
+    setDriverSession((n) => n + 1);
+    setIsDriverOpen(true);
+  };
+
+  // As with Set defaults: the queues stay ticked, and the toast is for full success.
+  const handleDriverFinished = async ({ updated, complete }: BulkDriverOutcome) => {
+    if (complete && updated.length > 0) {
+      showToast(
+        updated.length === 1
+          ? `Driver updated on "${updated[0]}"; paper size, colour, sides and accessories kept`
+          : `Driver updated on ${updated.length} queues; paper size, colour, sides and accessories kept`,
       );
     }
     await fetchData(false);
@@ -649,6 +672,7 @@ export function App() {
                   onSelectedChange={setSelectedQueues}
                   onDeleteSelected={(list) => openDeleteDialog(list, true)}
                   onSetDefaultsSelected={openDefaultsDialog}
+                  onUpdateDriverSelected={openDriverDialog}
                   onDuplicate={(p) => {
                     setDuplicateModalPrinter(p);
                     setDuplicateSession((n) => n + 1);
@@ -774,6 +798,16 @@ export function App() {
             isOpen={isDefaultsOpen}
             onClose={() => setIsDefaultsOpen(false)}
             onFinished={handleDefaultsFinished}
+          />
+        )}
+
+        {driverTargets.length > 0 && (
+          <BulkDriverModal
+            key={`driver-${driverSession}`}
+            printers={driverTargets}
+            isOpen={isDriverOpen}
+            onClose={() => setIsDriverOpen(false)}
+            onFinished={handleDriverFinished}
           />
         )}
 
