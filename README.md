@@ -64,6 +64,15 @@ Your own `lpoptions` (`~/.cups/lpoptions`) are left alone, because a value there
 
 A shared queue passes on less. A Mac that adds it over the network (AirPrint or IPP) takes the paper size, but its colour and sides start from its own settings, and its print dialog usually sends those with each job. The queue's defaults fill in only what a job leaves out. To give other Macs every default, copy the queue to them instead.
 
+## Swapping a Queue's Driver
+
+CUPS keeps a queue's defaults through a driver change only where the new driver has the same option and choice name, so A4 can become Letter just because one driver calls it "A4JIS". The **Swap Driver** tab works around that:
+
+- Pick a driver from the list and the tab shows what changes before anything is changed: paper size, colour and sides, the Hardware Accessories the new driver can't keep, and a count of the other options it doesn't have.
+- Paper size, colour and sides keep their meaning: straight after the swap, each is set to the new driver's own choice that means the same, matched as in [Changing Several Queues at Once](#changing-several-queues-at-once). Where the new driver has no match, such as colour on a black-and-white driver, the tab says so before the swap.
+- After the swap the queue is read back from its driver file and the tab shows what it kept.
+- A driverless (IPP Everywhere) driver is made from what the printer reports when the queue is set up, so it can't be compared beforehand; the result after the swap still shows what it took. An uploaded driver also shows only the result.
+
 ## Setting Printer Accessories Manually
 
 A driver usually detects a printer's accessories (trays, stapler, hole punch, duplexer) only when the queue is added, and some drivers ask the printer over SNMP. When the queue points at an IPP server such as PaperCut Mobility Print, the Mac can't reach the printer, so those accessories stay "not installed" and features like stapling are unavailable.
@@ -74,7 +83,7 @@ The **Hardware Accessories** tab lists the queue's installable options, installe
 - The value itself is stored by CUPS in the queue's PPD. Who set it, when, and the value it replaced are notes kept by this app in `~/.cups-webui/accessory-overrides.json`. **Undo manual settings** puts the old values back.
 - The notes belong to the macOS account running the service and stay on this Mac: another admin account, or a copy of the queue on another Mac, doesn't see them. "Set by" is that account's name, and the file can be edited by it, so treat the notes as a reminder, not an audit log. For a record of who changed a queue, see CUPS's own log (`/var/log/cups/access_log`).
 - Notes are tied to the queue's CUPS identity (`printer-uuid`), so a queue deleted and re-created with the same name doesn't inherit them. Notes for deleted queues are removed. If the notes file is damaged or was written by a newer version of the app, the tab still shows the values from CUPS, but changes are refused until the file is fixed.
-- If the queue's driver is replaced from the app, manual values are applied again. Other defaults and accessory values are kept wherever the new driver has the same option and choice, whether the driver comes from the list or is uploaded.
+- If the queue's driver is swapped from the app, manual values are applied again where the new driver has the same option and choice. [Swapping a Queue's Driver](#swapping-a-queues-driver) names the ones it can't keep.
 - For drivers in a small built-in table (currently "Generic Universal Mono"), **Ask the device for suggestions** reads the device's IPP attributes and fills in the form. Nothing is saved until you confirm.
 - The section isn't shown for driverless (AirPrint / IPP Everywhere) queues or for drivers without installable options.
 

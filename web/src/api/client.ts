@@ -10,6 +10,7 @@ import type {
   AddPrinterParams,
   ModifyPrinterParams,
   DriverInfo,
+  DriverOptionsResponse,
   PPDValidationResult,
   ServerSettings,
   LogsResponse,
@@ -377,6 +378,11 @@ export const api = {
   async getDriverAudit(driver: string): Promise<ArchAuditResult | null> {
     const res = await apiFetch(`${API_BASE}/drivers/audit?driver=${encodeURIComponent(driver)}`);
     return handleResponse<ArchAuditResult | null>(res);
+  },
+
+  async getDriverOptions(driver: string): Promise<DriverOptionsResponse> {
+    const res = await apiFetch(`${API_BASE}/drivers/options?driver=${encodeURIComponent(driver)}`);
+    return handleResponse<DriverOptionsResponse>(res);
   },
 
   async getDrivers(search?: string): Promise<DriverInfo[]> {

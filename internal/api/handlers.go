@@ -345,6 +345,33 @@ func (s *Server) handleGetDriverAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, audit)
 }
 
+// DriverOptionsResponse is a driver's options read before a swap. Readable is
+// false for a driverless driver, whose options come from the printer.
+type DriverOptionsResponse struct {
+	Readable bool                         `json:"readable"`
+	Options  *cups.PrinterOptionsResponse `json:"options,omitempty"`
+}
+
+// handleGetDriverOptions reads one driver from the list (?driver=<name>)
+// without using it, so the Swap Driver tab can show what the queue keeps.
+func (s *Server) handleGetDriverOptions(w http.ResponseWriter, r *http.Request) {
+	driver := strings.TrimSpace(r.URL.Query().Get("driver"))
+	if driver == "" || !cups.IsValidDriverOrPPD(driver) {
+		writeError(w, http.StatusBadRequest, "invalid driver")
+		return
+	}
+	opts, err := s.adapter.GetDriverOptions(driver)
+	if errors.Is(err, cups.ErrDriverNotReadable) {
+		writeJSON(w, http.StatusOK, DriverOptionsResponse{Readable: false})
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, DriverOptionsResponse{Readable: true, Options: opts})
+}
+
 // handleGetFleetAudit returns global Rosetta 2 readiness summary across all queues.
 func (s *Server) handleGetFleetAudit(w http.ResponseWriter, r *http.Request) {
 	summary, err := s.adapter.GetFleetAudit()

@@ -54,6 +54,8 @@ Fonts: Source Sans 3 for text, Source Code Pro for names, addresses and file pat
 
 ## Behaviour
 
+- **Show what a change will do before it's made, when it can't be undone**, then read the result back from CUPS. A driver swap lists what the queue loses before the button is pressed, and what it kept afterwards.
+- **Carry settings over by meaning, not by name.** Paper size, colour and sides move to the new driver's choice that means the same ("A4JIS" is A4); a triangle appears only where the new driver has no match.
 - **A dialog can't be dismissed while its request runs**, so the result or error is always seen.
 - **A result screen ends with the next sensible step**, such as "Check default options" after a queue is created.
 - **Shared names are warned about, not blocked.** CUPS lets several queues show the same name, and some sites do it on purpose.

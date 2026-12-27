@@ -82,22 +82,11 @@ func (s *cliAccessorySource) DriverPPD(nickName string) (string, []byte, error) 
 		return "", nil, fmt.Errorf("driver %q not found", nickName)
 	}
 
-	for _, bin := range cupsDriverdPaths {
-		if _, err := os.Stat(bin); err != nil {
-			continue
-		}
-		cmd := withCUPSLocale(exec.CommandContext(ctx, bin, "cat", driverName))
-		cmd.Stdin = nil
-		data, err := cmd.Output()
-		if err != nil {
-			return "", nil, fmt.Errorf("failed to read driver PPD %s: %w", driverName, err)
-		}
-		if len(data) > maxPPDSize {
-			data = data[:maxPPDSize]
-		}
-		return driverName, data, nil
+	data, err := driverdCat(ctx, driverName)
+	if err != nil {
+		return "", nil, err
 	}
-	return "", nil, fmt.Errorf("cups-driverd not found")
+	return driverName, data, nil
 }
 
 // driverNameFromLPInfo returns the name of the driver whose make-and-model is
