@@ -345,13 +345,14 @@ export const api = {
     return handleResponse<void>(res);
   },
 
-  async setPrinterDriver(name: string, driver: string): Promise<void> {
+  /** The warning says when the driver changed but a step after it failed. */
+  async setPrinterDriver(name: string, driver: string): Promise<{ warning?: string }> {
     const res = await apiFetch(`${API_BASE}/printers/${encodeURIComponent(name)}/driver`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ driver }),
     });
-    return handleResponse<void>(res);
+    return handleResponse<{ warning?: string }>(res);
   },
 
   // Swaps a queue to an uploaded .ppd or .ppd.gz. The server keeps the

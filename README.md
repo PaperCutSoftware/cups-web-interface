@@ -115,7 +115,7 @@ The dialog fills in the original's address, split into address, protocol and por
 
 ## Changing Several Queues at Once
 
-Tick the box at the start of each queue, or the box in the header to tick every queue the list shows. Shift-click ticks a range. While queues are ticked, the toolbar shows how many and offers **Set defaults...** and **Delete N queues...**.
+Tick the box at the start of each queue, or the box in the header to tick every queue the list shows. Shift-click ticks a range. While queues are ticked, the toolbar shows how many and offers **Set defaults...**, **Update driver...** and **Delete N queues...**.
 
 - The header box ticks only the queues shown. After a search, or after narrowing the list from the overview (such as "6 need Rosetta 2"), it ticks just those.
 - Ticked queues stay ticked when a search hides them, and the toolbar says how many aren't shown. The delete dialog counts them too.
@@ -128,6 +128,13 @@ Tick the box at the start of each queue, or the box in the header to tick every 
 - A queue whose driver can't take a choice, such as a black-and-white printer asked for colour, is left out of that row and keeps its earlier value. Under each row the dialog says how many queues it reaches and names those left out. **What each queue gets** shows the choice each driver will use before anything is saved.
 - The defaults are saved in each queue's driver file, as in [Default Options](#default-options). Each queue is read back from its driver file before the next one starts, since CUPS accepts a choice it doesn't change without complaint.
 - If every queue took every choice, the dialog closes and the queues stay ticked. Otherwise it lists the queues left out of a choice, and any CUPS refused, with **Try again** for those.
+
+**Update driver...** gives every ticked queue the same driver, as [Swapping a Queue's Driver](#swapping-a-queues-driver) does for one.
+
+- Nothing is preselected; the queues' current maker's drivers are listed first. If the ticked queues use different drivers, the dialog warns that a driver fits one printer model, and offers to keep only the largest group. It doesn't refuse.
+- **What changes on each queue** compares each queue with the new driver before anything changes, grouped by current driver: paper size, colour and sides, Hardware Accessories it can't keep, and how many other options change.
+- Queues are updated one at a time: the new driver, then paper size, colour and sides set to its choice that means the same, then a read-back.
+- If every queue kept its paper size, colour, sides and accessories, the dialog closes and the queues stay ticked. Otherwise it lists only what didn't carry over, and any queue CUPS refused, with **Try again** for those.
 
 ---
 

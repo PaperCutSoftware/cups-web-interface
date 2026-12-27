@@ -17,6 +17,12 @@ import (
 // the queue is set up.
 var ErrDriverNotReadable = errors.New("this driver is made from the printer when the queue is set up")
 
+// accessoriesNotPutBack says what is left when putting back the accessories
+// set in this app fails after a swap.
+func accessoriesNotPutBack(err error) string {
+	return "The driver was updated, but the Hardware Accessories set in this app couldn't be put back (" + err.Error() + "). Check them in the Hardware Accessories tab."
+}
+
 // DriverOptionsFromPPD lists a driver's options the way GetPrinterOptions
 // lists a queue's, each starting from the driver's own default, so the two
 // can be compared before a swap. libcups lists a choice called "Custom" as

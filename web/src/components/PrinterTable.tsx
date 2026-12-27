@@ -46,6 +46,8 @@ interface PrinterTableProps {
   onDeleteSelected: (printers: Printer[]) => void;
   /** Opens the Set defaults dialog for the ticked queues, in list order. */
   onSetDefaultsSelected: (printers: Printer[]) => void;
+  /** Opens the Update driver dialog for the ticked queues, in list order. */
+  onUpdateDriverSelected: (printers: Printer[]) => void;
   /** The queues couldn't be loaded at all: the empty table must not say there are none. */
   loadFailed?: boolean;
   onDuplicate: (printer: Printer) => void;
@@ -79,6 +81,7 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
   onSelectedChange,
   onDeleteSelected,
   onSetDefaultsSelected,
+  onUpdateDriverSelected,
   loadFailed = false,
   onDuplicate,
   onAddPrinter,
@@ -393,6 +396,9 @@ export const PrinterTable: React.FC<PrinterTableProps> = ({
                 </button>
                 <button type="button" onClick={() => onSetDefaultsSelected(selectedPrinters)} className={toolbarButtonClass}>
                   Set defaults…
+                </button>
+                <button type="button" onClick={() => onUpdateDriverSelected(selectedPrinters)} className={toolbarButtonClass}>
+                  Update driver…
                 </button>
                 <button
                   type="button"

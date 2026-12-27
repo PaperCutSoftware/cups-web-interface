@@ -993,13 +993,14 @@ func modifyPrinterArgs(name string, params ModifyPrinterParams) []string {
 	return args
 }
 
-// SetPrinterDriver swaps the driver/PPD on an existing queue.
-func (a *CLIAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
+// SetPrinterDriver swaps the driver/PPD on an existing queue. The warning
+// says when the driver changed but its accessories couldn't be put back.
+func (a *CLIAdapter) SetPrinterDriver(name string, modelOrPPD string) (string, error) {
 	if !IsValidPrinterName(name) {
-		return fmt.Errorf("invalid printer name: %q", name)
+		return "", fmt.Errorf("invalid printer name: %q", name)
 	}
 	if !IsValidDriverOrPPD(modelOrPPD) {
-		return fmt.Errorf("invalid or untrusted driver model or PPD path: %q", modelOrPPD)
+		return "", fmt.Errorf("invalid or untrusted driver model or PPD path: %q", modelOrPPD)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
@@ -1052,26 +1053,28 @@ func (a *CLIAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, error
 
 	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
 	defer cancel()
-	if err := a.swapDriver(ctx, name, []string{"-p", name, "-P", f.Name()}); err != nil {
+	swapWarning, err := a.swapDriver(ctx, name, []string{"-p", name, "-P", f.Name()})
+	if err != nil {
 		return "", err
 	}
-	return warning, nil
+	return strings.TrimSpace(warning + " " + swapWarning), nil
 }
 
 // swapDriver runs lpadmin with the driver arguments, then puts back the
-// admin's manual accessory settings.
-func (a *CLIAdapter) swapDriver(ctx context.Context, name string, args []string) error {
+// admin's manual accessory settings. Once lpadmin has succeeded the driver has
+// changed, so a failure after it is a warning, never an error.
+func (a *CLIAdapter) swapDriver(ctx context.Context, name string, args []string) (string, error) {
 	if _, err := a.runCommand(ctx, "lpadmin", args...); err != nil {
-		return fmt.Errorf("failed to update printer driver: %w", err)
+		return "", fmt.Errorf("failed to update printer driver: %w", err)
 	}
 
 	// A new PPD starts from the driver defaults. Keep the admin's manual
 	// accessory settings (they are only dropped by "Undo manual settings").
 	if err := a.accessories().ReapplyOverrides(name); err != nil {
-		return fmt.Errorf("driver updated, but manual accessory settings could not be re-applied: %w", err)
+		return accessoriesNotPutBack(err), nil
 	}
 
-	return nil
+	return "", nil
 }
 
 // PrintTestPage sends a standard CUPS test page job.

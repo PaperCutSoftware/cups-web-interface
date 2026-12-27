@@ -67,7 +67,7 @@ Fonts: Source Sans 3 for text, Source Code Pro for names, addresses and file pat
 The queue list is the reference: tick queues, then act on them all at once.
 
 - **A checkbox starts each row.** The header box selects every row the search and filter show, never rows they hide. It shows a dash when only some are ticked.
-- **The toolbar swaps while rows are ticked.** Its actions give way to "3 selected · Clear" and the bulk actions: buttons that say what they do ("Set defaults…", "Delete 3 queues…"), not a vague "Change" menu. No extra line appears, so the rows don't move. The normal actions come back when nothing is ticked.
+- **The toolbar swaps while rows are ticked.** Its actions give way to "3 selected · Clear" and the bulk actions: buttons that say what they do ("Set defaults…", "Update driver…", "Delete 3 queues…"), not a vague "Change" menu. No extra line appears, so the rows don't move. The normal actions come back when nothing is ticked.
 - **A search keeps the selection.** Ticked rows it hides stay ticked, and the toolbar says so: "3 selected (2 not shown)". Shift-click ticks a range.
 - **A ticked row has a tick and a light green tint.** The tick carries the meaning; the tint only helps scanning. A row's own buttons keep working.
 - **A destructive bulk button is white with red text**, never solid red, so it never looks like the green main action that usually sits there.
