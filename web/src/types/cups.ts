@@ -211,6 +211,12 @@ export interface PrinterOptionsResponse {
   accessories: PrinterOption[];
 }
 
+/** A driver's options read before a swap; readable is false for a driverless driver. */
+export interface DriverOptionsResponse {
+  readable: boolean;
+  options?: PrinterOptionsResponse;
+}
+
 export type AccessorySource = 'manual' | 'detected' | 'driver_default' | 'unknown';
 
 export interface AccessoryOverride {

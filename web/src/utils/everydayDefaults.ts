@@ -141,6 +141,15 @@ export function colourChoiceFor(option: PrinterOption, want: BulkColour): Option
   );
 }
 
+/** Whether a colour option's choice prints in black and white or in colour. */
+export function colourOf(option: PrinterOption, value: string): BulkColour {
+  const choice = option.choices.find((c) => c.name === value);
+  if (isSwitch(option) && GREY.test(option.display_name)) {
+    return choice && /^(on|yes)$/i.test(choice.label) ? 'grey' : 'colour';
+  }
+  return choice && GREY.test(`${choice.name} ${choice.label}`) ? 'grey' : 'colour';
+}
+
 const ONE_SIDED = /^(none|off|false|single|simplex|1[- ]?sided|one[- ]?sided)\b/i;
 const DOUBLE = /^(double|true|on|duplex)$/i;
 
@@ -157,6 +166,12 @@ export function sidesChoiceFor(option: PrinterOption, want: BulkSides): OptionCh
     (c) => c !== short && (TWO_SIDED.test(c.label) || DOUBLE.test(c.name)) && !ONE_SIDED.test(c.label),
   );
   return two.length === 1 ? two[0] : null;
+}
+
+/** What a sides option's choice prints, or null when it is none of the three. */
+export function sidesOf(option: PrinterOption, value: string): BulkSides | null {
+  const wants: BulkSides[] = ['one', 'long', 'short'];
+  return wants.find((w) => sidesChoiceFor(option, w)?.name === value) ?? null;
 }
 
 /*
@@ -236,6 +251,17 @@ export function sizeLabel(choice: OptionChoice): string {
   if (byName) return byName;
   const label = choice.label.replace(/\s*\([^)]*\)\s*$/, '').trim();
   return SIZE_BY_LABEL[label.toLowerCase()] ?? label;
+}
+
+/**
+ * True for a size of standard paper (A4, Letter, an envelope) rather than a
+ * name of the driver's own, such as a Dymo label called "Address".
+ */
+export function isStandardSize(choice: OptionChoice): boolean {
+  if (/\.[A-Za-z]/.test(choice.name)) return false;
+  if (SIZE_BY_NAME[choice.name]) return true;
+  const label = choice.label.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  return !!SIZE_BY_LABEL[label.toLowerCase()] || Object.values(SIZE_BY_NAME).includes(label);
 }
 
 const sizeChoices = (o: PrinterOption) => o.choices.filter((c) => !c.name.startsWith('Custom.'));

@@ -582,6 +582,33 @@ func TestSetPrinterDriverUpload(t *testing.T) {
 	})
 }
 
+func TestGetDriverOptions(t *testing.T) {
+	srv, _ := setupTestServer()
+	get := func(driver string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, newTestReq(srv, "GET", "/api/v1/drivers/options?driver="+url.QueryEscape(driver), nil))
+		return w
+	}
+
+	w := get("drv:///sample.drv/generic.ppd")
+	var resp DriverOptionsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if !resp.Readable || resp.Options == nil || len(resp.Options.General) == 0 {
+		t.Errorf("expected the driver's options, got %+v", resp)
+	}
+
+	w = get("everywhere")
+	resp = DriverOptionsResponse{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil || resp.Readable || resp.Options != nil {
+		t.Errorf("a driverless driver should answer readable false, got %d: %s", w.Code, w.Body.String())
+	}
+	if w := get("-x"); w.Code != http.StatusBadRequest {
+		t.Errorf("an invalid driver should answer 400, got %d", w.Code)
+	}
+}
+
 func TestGetDriverAudit(t *testing.T) {
 	srv, _ := setupTestServer()
 	get := func(driver string) *httptest.ResponseRecorder {

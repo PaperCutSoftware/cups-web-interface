@@ -30,6 +30,9 @@ type PPDSummary struct {
 	// AirPrint / IPP Everywhere queue.
 	Driverless  bool
 	Installable []PPDInstallableOption
+	// Options holds every UI option, installable ones included, in PPD
+	// order. Default is left empty: Defaults has it.
+	Options []PPDInstallableOption
 	// ChoiceLabels holds the readable label of every choice of every UI
 	// option, e.g. ChoiceLabels["StapleJob"]["PrinterS"] = "Use Printer Setting".
 	ChoiceLabels map[string]map[string]string
@@ -101,6 +104,7 @@ func ParsePPDSummary(data []byte) *PPDSummary {
 	inGroup := false
 	var current *PPDInstallableOption
 	uiKey := "" // the open *OpenUI option, in any group
+	uiIdx := -1 // its index in s.Options
 	inQuoted := false
 	defaults := map[string]string{}
 
@@ -181,12 +185,14 @@ func ParsePPDSummary(data []byte) *PPDSummary {
 			if s.ChoiceLabels[key] == nil {
 				s.ChoiceLabels[key] = map[string]string{}
 			}
-			if !inGroup {
-				continue
-			}
 			label = ppdLabel(label)
 			if label == "" {
 				label = key
+			}
+			s.Options = append(s.Options, PPDInstallableOption{Key: key, Label: label, UIType: strings.TrimSpace(value)})
+			uiIdx = len(s.Options) - 1
+			if !inGroup {
+				continue
 			}
 			s.Installable = append(s.Installable, PPDInstallableOption{
 				Key:    key,
@@ -198,6 +204,7 @@ func ParsePPDSummary(data []byte) *PPDSummary {
 		case "*CloseUI", "*JCLCloseUI":
 			current = nil
 			uiKey = ""
+			uiIdx = -1
 			continue
 		}
 
@@ -216,6 +223,9 @@ func ParsePPDSummary(data []byte) *PPDSummary {
 				label = name
 			}
 			s.ChoiceLabels[uiKey][name] = label
+			if uiIdx >= 0 {
+				s.Options[uiIdx].Choices = append(s.Options[uiIdx].Choices, OptionChoice{Name: name, Label: label})
+			}
 			if current != nil && current.Key == uiKey {
 				current.Choices = append(current.Choices, OptionChoice{Name: name, Label: label})
 			}

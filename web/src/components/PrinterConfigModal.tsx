@@ -31,6 +31,19 @@ import { installedCount } from '../utils/accessories';
 import { DriverArchNote } from './DriverArchNote';
 import { DefaultOptionsPanel, type DefaultsSaveResult } from './DefaultOptionsPanel';
 import { colourChoiceLabel, findEverydayOptions, startingValue } from '../utils/everydayDefaults';
+import { SwapDriverPreview, SwapDriverReport } from './SwapDriverReport';
+import { accessoriesSetOn, compareDrivers, type SwapReport } from '../utils/driverSwap';
+
+/** What a driver swap did, read back from the queue. */
+interface SwapResult {
+  driver: string;
+  /** Null when the queue's options couldn't be read before or after. */
+  report: SwapReport | null;
+  /** From the server, for an uploaded driver. */
+  warning?: string;
+  /** Why paper size, colour and sides couldn't be set again. */
+  setAgainError?: string;
+}
 
 export type ConfigModalTab = 'preferences' | 'accessories' | 'audit' | 'details' | 'driver';
 
@@ -80,6 +93,7 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
   const [uploadedPPD, setUploadedPPD] = useState<File | null>(null);
   const [ppdValidation, setPpdValidation] = useState<PPDValidationResult | null>(null);
   const [validatingPPD, setValidatingPPD] = useState(false);
+  const [swapResult, setSwapResult] = useState<SwapResult | null>(null);
   const ppdFileInputId = useId();
   const titleId = useId();
 
@@ -98,6 +112,7 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
     setAccessoryReport(null);
     setSidesKey(undefined);
     setDefaultsResult(null);
+    setSwapResult(null);
 
     // Seed queue details
     setDetailsURI(printer.uri || '');
@@ -287,43 +302,68 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
     }
   };
 
-  // Swap Driver
+  // Swap Driver, then set paper size, colour and sides again by meaning and
+  // report what the queue kept, read back from it.
   const handleSwapDriver = async () => {
     if (!printer) return;
+    if (!selectedDriver && !uploadedPPD) {
+      setError('Please select a driver from the catalog or upload a custom PPD.');
+      return;
+    }
     setSaving(true);
     setError(null);
     setSuccessMessage(null);
+    setSwapResult(null);
+    const before = options;
+    const setAccessories = accessoriesSetOn(accessoryReport);
 
     try {
       let warning: string | undefined;
+      let driver: string;
       if (selectedDriver) {
         await api.setPrinterDriver(printer.name, selectedDriver.name);
-        setSuccessMessage(`Driver updated to "${selectedDriver.name}"!`);
-      } else if (uploadedPPD) {
-        // The file itself goes to the server; its name alone isn't a driver.
-        const res = await api.setPrinterDriverPPD(printer.name, uploadedPPD);
-        warning = res?.warning;
-        const done = `Driver updated to "${ppdValidation?.model || uploadedPPD.name}"!`;
-        setSuccessMessage(warning ? `${done} ${warning}` : done);
+        driver = selectedDriver.model || selectedDriver.name;
       } else {
-        setError('Please select a driver from the catalog or upload a custom PPD.');
-        setSaving(false);
-        return;
+        // The file itself goes to the server; its name alone isn't a driver.
+        const res = await api.setPrinterDriverPPD(printer.name, uploadedPPD!);
+        warning = res?.warning;
+        driver = ppdValidation?.model || uploadedPPD!.name;
       }
+
+      let after = await api.getPrinterOptions(printer.name).catch(() => null);
+      let setAgainError: string | undefined;
+      if (before && after) {
+        const { set } = compareDrivers(before, after, 'result', setAccessories);
+        if (Object.keys(set).length > 0) {
+          try {
+            await api.setPrinterOptions(printer.name, set);
+            after = await api.getPrinterOptions(printer.name).catch(() => after);
+          } catch (err) {
+            setAgainError = err instanceof Error ? err.message : String(err);
+          }
+        }
+      }
+
       // The new PPD changes the audit, the default options and the
       // accessories (manual values were re-applied by the server): reload all.
-      const [updatedAudit, updatedOptions, updatedAccessories] = await Promise.all([
-        api.getPrinterAudit(printer.name),
-        api.getPrinterOptions(printer.name).catch(() => null),
+      const [updatedAudit, updatedAccessories] = await Promise.all([
+        api.getPrinterAudit(printer.name).catch(() => null),
         api.getAccessories(printer.name).catch(() => null),
       ]);
-      setAudit(updatedAudit);
-      if (updatedOptions) applyOptions(updatedOptions);
+      if (updatedAudit) setAudit(updatedAudit);
+      if (after) applyOptions(after);
       setAccessoryReport(updatedAccessories);
       setAccessoryPanelVersion((v) => v + 1);
+      setSelectedDriver(null);
+      setUploadedPPD(null);
+      setPpdValidation(null);
+      setSwapResult({
+        driver,
+        report: before && after ? compareDrivers(before, after, 'result', setAccessories) : null,
+        warning,
+        setAgainError,
+      });
       if (onSaveSuccess) onSaveSuccess();
-      // A warning stays until the admin moves on; a plain success fades.
-      if (!warning) setTimeout(() => setSuccessMessage(null), 3500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update driver');
     } finally {
@@ -657,6 +697,40 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
           ) : activeTab === 'driver' ? (
             /* Tab 4: Swap Driver / PPD */
             <div className="space-y-4">
+              {swapResult && (
+                <div
+                  role="status"
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3"
+                >
+                  <p className="flex items-start gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+                    <span>Driver swapped to {swapResult.driver}</span>
+                  </p>
+                  {swapResult.warning && (
+                    <p className="text-[13px] text-amber-800 dark:text-amber-300">{swapResult.warning}</p>
+                  )}
+                  {swapResult.setAgainError && (
+                    <p className="flex items-start gap-1.5 text-[13px] text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                      <span>Paper size, colour and sides couldn’t be set again: {swapResult.setAgainError}</span>
+                    </p>
+                  )}
+                  {swapResult.report ? (
+                    <>
+                      <SwapDriverReport
+                        report={swapResult.report}
+                        mode="result"
+                        onOpenAccessories={() => setActiveTab('accessories')}
+                      />
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Read back from the new driver file.</p>
+                    </>
+                  ) : (
+                    <p className="text-[13px] text-slate-500 dark:text-slate-400">
+                      The queue’s options couldn’t be read, so what it kept isn’t shown. Check the Default Options tab.
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-4 text-xs">
                 <div className="min-w-0 space-y-1">
                   <span className="text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wider font-bold block">
@@ -729,7 +803,10 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
                         key={d.name}
                         type="button"
                         aria-pressed={isSelected}
-                        onClick={() => setSelectedDriver(d)}
+                        onClick={() => {
+                          setSelectedDriver(d);
+                          setSwapResult(null);
+                        }}
                         className={`w-full text-left p-2.5 flex items-center justify-between text-xs transition cursor-pointer ${
                           isSelected
                             ? 'bg-brand-50/80 dark:bg-brand-950/40 text-brand-900 dark:text-brand-100'
@@ -752,6 +829,14 @@ export const PrinterConfigModal: React.FC<PrinterConfigModalProps> = ({
               </div>
 
               <DriverArchNote driver={selectedDriver?.name ?? null} />
+
+              {selectedDriver && (
+                <SwapDriverPreview
+                  current={options}
+                  driver={selectedDriver.name}
+                  setAccessories={accessoriesSetOn(accessoryReport)}
+                />
+              )}
 
               {/* Or upload custom PPD */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">

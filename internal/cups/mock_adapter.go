@@ -1150,6 +1150,11 @@ func (m *MockAdapter) ModifyPrinter(name string, params ModifyPrinterParams) err
 
 // SetPrinterDriver updates a printer's active driver/PPD.
 func (m *MockAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
+	return m.swapDriver(name, modelOrPPD, mockDriverOptions(modelOrPPD))
+}
+
+// swapDriver gives a mock queue a new driver and its options.
+func (m *MockAdapter) swapDriver(name, modelOrPPD string, next *PrinterOptionsResponse) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1161,11 +1166,69 @@ func (m *MockAdapter) SetPrinterDriver(name string, modelOrPPD string) error {
 	p.Info = modelOrPPD
 	r := mockDriverArch(modelOrPPD)
 	p.ArchReadiness = &r
+	// Like lpadmin -m: the new driver's options, keeping a value only where
+	// it has the same option and choice.
+	next.PrinterName = name
+	if old, ok := m.options[name]; ok {
+		keep := map[string]string{}
+		for _, o := range append(append([]PrinterOption{}, old.General...), old.Accessories...) {
+			keep[o.Key] = o.CurrentValue
+		}
+		for _, list := range [][]PrinterOption{next.General, next.Accessories} {
+			for i := range list {
+				v := keep[list[i].Key]
+				for _, c := range list[i].Choices {
+					if c.Name == v {
+						list[i].CurrentValue, list[i].DefaultValue = v, v
+					}
+				}
+			}
+		}
+	}
+	m.options[name] = next
 	return nil
 }
 
+// GetDriverOptions returns a mock driver's options: the same generic driver
+// for every name, so a swap can be tried. "everywhere" can't be read.
+func (m *MockAdapter) GetDriverOptions(driver string) (*PrinterOptionsResponse, error) {
+	if driver == "everywhere" || strings.HasPrefix(driver, "ippeve://") {
+		return nil, ErrDriverNotReadable
+	}
+	return mockDriverOptions(driver), nil
+}
+
+// mockDriverOptions is a generic Letter driver with no finisher.
+func mockDriverOptions(driver string) *PrinterOptionsResponse {
+	opt := func(key, label, def string, choices ...OptionChoice) PrinterOption {
+		for i := range choices {
+			choices[i].IsDefault = choices[i].Name == def
+		}
+		return PrinterOption{Key: key, DisplayName: label, DefaultValue: def, CurrentValue: def, Group: "general", Choices: choices}
+	}
+	return &PrinterOptionsResponse{
+		PrinterName: driver,
+		General: []PrinterOption{
+			opt("PageSize", "Media Size", "Letter",
+				OptionChoice{Name: "Letter", Label: "US Letter"},
+				OptionChoice{Name: "A4", Label: "A4"},
+				OptionChoice{Name: "Legal", Label: "US Legal"}),
+			opt("ColorModel", "Color Mode", "RGB",
+				OptionChoice{Name: "RGB", Label: "Color"},
+				OptionChoice{Name: "Gray", Label: "Grayscale"}),
+			opt("Duplex", "2-Sided Printing", "None",
+				OptionChoice{Name: "None", Label: "Off"},
+				OptionChoice{Name: "DuplexNoTumble", Label: "Long Edge"},
+				OptionChoice{Name: "DuplexTumble", Label: "Short Edge"}),
+			opt("Resolution", "Resolution", "600dpi",
+				OptionChoice{Name: "600dpi", Label: "600 DPI"}),
+		},
+		Accessories: []PrinterOption{},
+	}
+}
+
 // SetPrinterDriverPPD swaps a mock queue to an uploaded driver, named by the
-// PPD's NickName (or ModelName).
+// PPD's NickName (or ModelName), with the options the PPD itself has.
 func (m *MockAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, error) {
 	if len(ppd) == 0 {
 		return "", fmt.Errorf("the uploaded PPD is empty")
@@ -1178,7 +1241,7 @@ func (m *MockAdapter) SetPrinterDriverPPD(name string, ppd []byte) (string, erro
 	if model == "" {
 		model = "Uploaded PPD"
 	}
-	return "", m.SetPrinterDriver(name, model)
+	return "", m.swapDriver(name, model, DriverOptionsFromPPD(model, s))
 }
 
 // mockDriverArch stands in for checking a driver's programs: Canon drivers

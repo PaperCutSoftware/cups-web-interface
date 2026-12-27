@@ -426,6 +426,9 @@ type Adapter interface {
 	GetPrinterAudit(name string) (*ArchAuditResult, error)
 	// GetDriverAudit checks one driver from the list before it is used.
 	GetDriverAudit(driver string) (*ArchAuditResult, error)
+	// GetDriverOptions lists a driver's options and defaults before a queue
+	// uses it. ErrDriverNotReadable: a driverless driver.
+	GetDriverOptions(driver string) (*PrinterOptionsResponse, error)
 	GetFleetAudit() (*FleetAuditSummary, error)
 	// GetLogs lists the newest entries matching q from the last q.Hours of
 	// the CUPS error log, and counts problems over that whole period.
